@@ -1,0 +1,45 @@
+# alatyr — one name for the repository, the project and the Python package (design §13).
+# Status: design stage. This manifest is development preparation: an installable empty package
+# plus the akmon dev-layer pin. No graph or pipeline mechanics are implemented yet (design §14).
+[project]
+name = "alatyr"
+version = "0.0.0"
+description = "Declared links as a checked graph judged by evidence: ontology, checks, queries, derived states, pipelines as data, generated prose (design stage — not implemented)"
+# The code floor stays 3.11 (D-ALATYR-PYFLOOR: no syntax and no standard-library API newer than it).
+# The manifest floor is 3.12 because the akmon dev layer decides it: akmon itself needs >=3.12, and uv
+# refuses to resolve a dev pin whose floor sits above the project's. Same trade azvedi recorded.
+requires-python = ">=3.12"
+# The core is stdlib-only by contract (design §13); dev tooling never reaches a consumer.
+dependencies = []
+
+[dependency-groups]
+dev = [
+    # akmon dev layer, mount mode "package" (_aitna/.akmon.toml). The declaration is the mount, pinned
+    # to the public GitHub repository as in azvedi, so this manifest stays resolvable anywhere: on
+    # another machine or in CI, drop the [tool.uv.sources] override below and this tag is the mount.
+    "akmon @ git+https://github.com/akumidv/ai_akmon@v0.4.0",
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[tool.uv.sources]
+# Local link for the actual version: the dev layer runs from the owner's live checkout of that same
+# repository (workspace/akmon, main, `095090d`) rather than the release tag behind it. An editable
+# install, so `uv run akmon` and the generated hooks read the working tree as it moves.
+akmon = { path = "../../akmon", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/alatyr"]
+
+[tool.ruff]
+extend = "_aitna/.akmon/profiles/ruff.toml"
+# ruff parks its cache next to the *topmost* config — akmon's extended ruff.toml lives in
+# _aitna/.akmon/profiles/, where `akmon verify` then reports the cache as a stale pointer.
+cache-dir = ".ruff_cache"
+# walking into the dev layer makes ruff adopt that nested ruff.toml as a per-directory config
+# root and write a second cache there; _aitna/ is generated management, not project code
+extend-exclude = ["_aitna"]
