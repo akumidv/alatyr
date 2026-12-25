@@ -9,7 +9,10 @@ findings of its second round, and D-ALATYR-EVIDENCE-POLICY through D-ALATYR-SEQ 
 D-ALATYR-STAMP-DIGESTS through D-ALATYR-BRANCHES its major findings 12 to 16, on 2026-12-09, and
 D-ALATYR-FENCES through D-ALATYR-EDGE-TEXT its major findings 17 to 19, and D-ALATYR-BODY-FENCE a
 question raised while deciding them, on 2026-12-11. Every
-finding of the second round is decided.
+finding of the second round is decided. D-ALATYR-ACTION-OPEN through D-ALATYR-STAGE-SCOPE answer the
+blocking findings of the third round, D-ALATYR-EXHAUST-HOLD through D-ALATYR-UNICODE-INPUT its major
+findings 6, 7, 17, 18 and 20, and D-ALATYR-PLAN-ORDER the order of the plan, on 2026-12-25; its other
+major findings are being decided.
 
 *Alatyr* (Алатырь) is the sacred stone on the island of Buyan: rivers flow from under it, and every
 road of the world starts from it. Here the roads are the links between what a project already has —
@@ -106,7 +109,7 @@ the consumer, built on whichever layer fits
 | D-ALATYR-STAMPS | A consumer stores its stamps where it chooses; alatyr defines the record shape and its YAML form. |
 | D-ALATYR-PUBLISH | Not published to a registry for now; consumers take it from its GitHub repository by a pinned tag. PyPI and npm under `alatyr` are a later step. |
 | D-ALATYR-ENGINE | alatyr is an abstract engine for linking entities and controlling how they are passed. The core and its implementation are abstract: every domain name — kinds, relations, binding kinds, evidence names, outcomes, roles, writes — is an opaque string to them. Consumers implement their business logic themselves. |
-| D-ALATYR-LAYERS | Typical tasks and domains are built **over** the abstract core, never into it. A domain is a folder-module (`pipeline`, `binding`) with a general implementation inside. Its adapters sit in `<domain>/adapters/`, named by the tool they know (`binding/adapters/git`) or by the usage model they implement (`pipeline/adapters/write_gate`), never by a consumer product. Imports go one way: adapter → its domain → core (§ [Architecture](#architecture)). |
+| D-ALATYR-LAYERS | Typical tasks and domains are built **over** the abstract core, never into it. A domain is a folder-module (`pipeline`, `binding`) with a general implementation inside. Its adapters sit in `<domain>/adapters/`, named by the tool they know (`binding/adapters/git`) or by the usage model they implement (`pipeline/adapters/write_gate`), never by a consumer product. Imports go one way: adapter → its domain → core, plus the domain edges D-ALATYR-IMPORTS lists (§ [Architecture](#architecture)). |
 | D-ALATYR-CLOSED | A step is closed only when its own requirements hold and every predecessor is closed. One evaluator serves `check`, `may_write`, `next_steps` and `tree`. It runs iteratively in topological order, each step once, so it has no recursion depth. Compilation guarantees the steps form a DAG (a cycle outside a loop is an error, and a loop's back edge is not followed), and the evaluator refuses a graph with a cycle as a defect. The graph work stays in alatyr: evidence producers do not chain-hash their predecessors (§ [Step state](#step-state)). |
 | D-ALATYR-WRITE-BINDING | A requirement that gates a write binds to a value that exists **before** the write — the state the write makes durable — never to a value the write creates. The `binding` domain guards the write on exactly that value, and `binding/adapters/git` does it for git (§ [The pipeline module](#the-pipeline-module), § [Domains and adapters](#domains-and-adapters)). |
 | D-ALATYR-EVIDENCE-ORDER | Evidence carries its scope (D-ALATYR-EVIDENCE-POLICY) and the provider's sequence number. For one requirement the **latest** matching record decides, so a later failing outcome voids an earlier passing one. Every `closes_by` requirement must hold, binding kind included (§ [Evidence and derived state](#evidence-and-derived-state)). |
@@ -124,7 +127,7 @@ the consumer, built on whichever layer fits
 | D-ALATYR-CONDITIONS | A condition is a conjunction of clauses, one per key; a clause is `in` or `not` over a set of values, and a single value is a set of one. An unset key fails `in` and passes `not`. `when` defaults to no key set, and `ALL` takes every edge. `cycles` checks every branch, enumerating only inside cyclic components; `trust` is never below `COMPUTED`, and proposals have their own query (§ [Conditions](#conditions)). |
 | D-ALATYR-NODE-VALIDITY | A node may carry `valid_from`/`valid_to` too, outside its key (the id is the key). A view with `at` serves a node only while it is valid, and an edge only while it and both its ends are. |
 | D-ALATYR-VERSIONS | Versions are not a field of a node: a support's `version` records the material's revision, `query.diff` compares two builds, and editions of one entity are nodes joined by a relation the consumer declares. A `versioning` domain over the core answers history, the current edition and the graph as of a revision (§ [Validity and versions](#validity-and-versions)). |
-| D-ALATYR-BINDING | The `binding` domain gives `Source` (reads the current values of the binding kinds it owns), `context` (one snapshot from several sources) and `guarded` (re-reads, compares with the verdict's bindings, then writes, or refuses with `Moved`). `binding/adapters/git` is a `Source` for `tree` and `commit` and makes a commit on exactly the verified tree with compare-and-swap on `HEAD`. `pipeline/adapters/write_gate` is the usage model "ask before an outward write, then write guarded" (§ [Domains and adapters](#domains-and-adapters)). |
+| D-ALATYR-BINDING | The `binding` domain gives `Source` (reads the current values of the binding kinds it owns), `context` (one snapshot from several sources) and `guarded` (re-reads, compares with the verdict's bindings, then writes, or refuses with `Moved`). `binding/adapters/git` is a `Source` for `tree`, `commit` and `change` (the pair of both) and makes a commit on exactly the verified tree with compare-and-swap on `HEAD`. `pipeline/adapters/write_gate` is the usage model "ask before an outward write, then write guarded" (§ [Domains and adapters](#domains-and-adapters)). |
 | D-ALATYR-STAGE | A pipeline is one stage. A hand-off between stages reads only independent evidence; `repeats` names what a later stage checks again, validated at compile time. |
 | D-ALATYR-STAMP | A stamp records its basis as relation, direction and an `id → digest` map, plus the relations it was taken over. The latest stamp counts. The derived states have a fixed precedence (§ [Stamps](#stamps-and-derived-states)). |
 | D-ALATYR-DIGEST | `d1` has a defined byte format. Markers are recognised only as whole lines outside code fences. Only region ids the host allows are removed; any other marker is an error (§ [Digest](#digest)). |
@@ -156,6 +159,16 @@ the consumer, built on whichever layer fits
 | D-ALATYR-HOST-ACCEPT | Phase 1 tests a change to the bound value, not a change to any file: a change that moves the bound value refuses the write, and one that leaves it allows it (in git, a staged change moves `tree` and an unstaged one does not). `regions(text, *, allowed, required=())` raises `RegionError` `region-missing` for a required id the text lacks. The first host's acceptance adds a hand-edited region, the finding `region-stale`, and a deleted mandatory region, `region-missing` (§ [Plan](#plan)). |
 | D-ALATYR-CORPUS-FORMAT | A corpus case is `conformance/<case>/case.json` with `inputs` (file names in the case directory) and `steps`, each `{call, args, context: {bindings, scope}, expect}`. `expect` is `{"value": …}` in canonical JSON or `{"error": {"type": …, …fields}}`, compared by type and fields, never by message. A fake source returns a listed sequence of values on successive reads. Inputs are YAML only where they are YAML in real use (§ [Packaging](#packaging)). |
 | D-ALATYR-EDGE-TEXT | An edge's key, wherever it is stored or compared (dump, diff, corpus, a finding's subject), is the canonical JSON array `[relation, source, target, condition, valid_from, valid_to]`. The text form is for display only and is never parsed, so no character in an id is reserved (§ [Data model](#data-model)). |
+| D-ALATYR-ACTION-OPEN | A step is `CLOSED` only if it has at least one `closes_by` requirement. An action step is therefore never `CLOSED`: it is `OPEN` once its predecessors are `CLOSED`, and `check`, `next_steps` and `may_write` agree on that. An explicit `closes_by: []` is a compile error (§ [Step state](#step-state)). |
+| D-ALATYR-HANDOFF-CHAIN | A hand-off is checked once, as a chain. A stage's attestation links to its upstream when its `before` value of the stage's `binds` equals the `after` value of each upstream stage's attestation. Only an attestation no downstream attestation links to is compared with the current snapshot, so a later stage's write does not make an earlier attestation stale. A root stage whose pipeline writes declares `binds` (§ [The `workflow` domain](#the-workflow-domain)). This refines D-ALATYR-STAGE-GATE and D-ALATYR-ATTEST. |
+| D-ALATYR-STAGE-WRITE | A stage's pipeline has at most one action step, and that step declares at least one `writes`. `attest` takes exactly one `Written` of that step's writes; a stage without an action step attests with `after` equal to `before`. Every write a stage makes is thus gated by the checks of the snapshot it was decided on (§ [Calls](#calls)). |
+| D-ALATYR-STAGE-SCOPE | Inside a workflow the context's scope also holds `stage`, the stage's id, and the pipeline's policy becomes `OBSERVED → (run, session, stage)`; a `repeats` name is closed only by a record of the current run and stage. `workflow.may_write` and `attest` set the key themselves, so an observation in one stage never closes a requirement in another, even with one run, session and binding (§ [Stages and `repeats`](#stages-and-repeats)). |
+| D-ALATYR-EXHAUST-HOLD | While a loop is exhausted and not resumed, no step of its span is `CLOSED` at any binding value: each is `EXHAUSTED` with the reason `exhausted`, so a pass at a new value does not open the write the loop gates. Only a `resume` lifts it. This refines D-ALATYR-LOOP-STOP (§ [Bounded loops](#bounded-loops)). |
+| D-ALATYR-LOOP-ATTEMPT | Requirement names are unique within a step (`duplicate-requirement`). An attempt is a distinct value of the `on` requirement's binding kind holding a record that matches `on` by name, kind, binding kind and issuers, in the current run and, inside a workflow, stage, with an outcome other than `on`'s `outcome`. Session does not filter, so a new session does not unspend a value; `resume` records count by the same run and stage (§ [Bounded loops](#bounded-loops)). |
+| D-ALATYR-PURE-LAYERS | Outside tool adapters, alatyr imports only `alatyr` and a standard-library allowlist the isolation test holds, and never names the builtins `open`, `exec`, `eval`, `compile` or `__import__`. Imports go adapter → its domain → core, plus the domain edges D-ALATYR-IMPORTS lists. This replaces the denylist of D-ALATYR-IMPORTS (§ [Architecture](#architecture)). |
+| D-ALATYR-CORPUS-TYPES | `Field.kind` has no `float`: a consumer that needs a decimal declares a `str` field and converts it. Every integer read from JSON is checked lexically before conversion, so `1.0` and `1e0` are refused by both twins alike. One table of typed errors is the single owner of their types, fields and raising calls, and `Missing.reason` lists the pipeline and workflow reasons (§ [Packaging](#packaging)). |
+| D-ALATYR-UNICODE-INPUT | Every string a public core call takes is Unicode scalar values; a lone surrogate raises `UnicodeInputError{path}`. A segment boundary is a position before a character of combining class 0 where NFC of the segment before it, followed by that character, equals that segment's NFC followed by it; `build` and `names_in` both match aliases by NFC over these segments, so conjoining Hangul jamo match the precomposed alias in both (§ [Registry](#registry)). This refines D-ALATYR-NAMES-IN. |
+| D-ALATYR-PLAN-ORDER | The plan reaches its first real consumer first: the trunk, then `binding` with the git adapter and the pipeline's `write_gate`, then generated regions, then the host's commit gate. Queries and reports, stamps, composition and versioning, the host's traceability, the JavaScript twin and the second consumer follow (§ [Plan](#plan)). |
 
 The `D-ENGINE-*` codes predate the name `alatyr` (D-ENGINE-NAME) and are kept as recorded. A letter
 after a code names the option the owner chose in the decision discussion; the options themselves are
@@ -254,8 +267,13 @@ alatyr/
   - an adapter imports anything but its own domain, the domains that domain may import, `binding`
     (for a usage adapter that guards a write) and the core;
   - an adapter imports another domain's adapter;
-  - `subprocess`, `socket`, `os`, `pathlib`, `shutil` or `tempfile` is imported, or `open` is called,
-    outside a tool adapter.
+  - outside a tool adapter, a module imports anything but `alatyr` and the test's standard-library
+    allowlist, or names the builtin `open`, `exec`, `eval`, `compile` or `__import__`
+    (D-ALATYR-PURE-LAYERS). The allowlist holds what the core computes with: `__future__`, `abc`,
+    `bisect`, `collections`, `dataclasses`, `datetime`, `enum`, `functools`, `hashlib`, `heapq`,
+    `html`, `itertools`, `json`, `math`, `operator`, `re`, `typing` and `unicodedata`. An allowlist
+    also catches an aliased way to I/O, such as `io.open` or `urllib.request`, that a list of
+    forbidden modules misses.
 
   A second test imports `alatyr.yamlsub` in a fresh interpreter and fails if any other `alatyr`
   module is then loaded. The root `alatyr/__init__.py` re-exports nothing, so importing a subpackage
@@ -362,7 +380,8 @@ class Finding:
   Declarations of one key must agree on both, otherwise every declaration of that key is rejected
   with `edge-conflict`.
 - **Origin belongs to the support.** An edge's origin is the strongest of its supports'. A card shows
-  each support with its own origin, so a quote read from prose (`INFERRED`) never reads as the basis
+  one support per neighbour, the first in canonical order (D-ALATYR-CANONICAL-BYTES), with that
+  support's own origin, so a quote read from prose (`INFERRED`) never reads as the basis
   of an edge a person declared.
 - **A node id is unique.** Declarations of one id with the same kind, label, attrs, scope and validity collapse into
   one node. Any difference rejects every declaration of that id with `node-conflict`, and the id then
@@ -455,6 +474,12 @@ orphans:
 
 ## Building a graph
 
+**Strings are Unicode scalar values** (D-ALATYR-UNICODE-INPUT). Every string a public core call takes —
+an id, a label, an alias, a text passed to `names_in` — holds no lone surrogate. Otherwise the call
+raises `UnicodeInputError` with the path of the value, such as `declarations[3].label`. `yamlsub`
+already refuses one in a file; this rule covers values a consumer builds in code, which Python
+cannot encode and JS would replace with U+FFFD.
+
 ```python
 def build(declarations: Iterable[Declaration], ontology: Ontology, *,
           registry: Registry | None = None) -> Build: ...
@@ -516,14 +541,18 @@ class Mention:
 def names_in(text: str, registry: Registry) -> tuple[Mention, ...]: ...
 ```
 
-- **Exact match only.** An alias matches after NFC normalisation and nothing else: no case folding,
-  stemming or fuzzy matching. A consumer that wants those writes them as aliases.
+- **Exact match only.** An alias matches after NFC normalisation over the segments below, in `build`
+  as in `names_in` (D-ALATYR-UNICODE-INPUT), and nothing else: no case folding, stemming or fuzzy
+  matching. A consumer that wants those writes them as aliases.
 - **An ambiguous alias** — one alias of two entities — is a registry error at load. A reference that
   matches nothing becomes a gap, as before.
 - **`names_in`** finds every exact alias mention in plain text (D-ALATYR-NAMES-IN). It knows no
   document format: the consumer's extractor decides which text to pass and what a mention means.
   - **Segments.** The text is split into segments, each a base character with the combining marks
-    after it, and each segment is normalised to NFC on its own. A match may start and end only on a
+    after it, and each segment is normalised to NFC on its own. A boundary is a position before a
+    character of combining class 0 where NFC of the segment before it, followed by that character,
+    equals that segment's NFC followed by it (D-ALATYR-UNICODE-INPUT). So conjoining Hangul jamo, as
+    NFD text holds them, stay one segment and match the precomposed alias `가`. A match may start and end only on a
     segment boundary, so `e` followed by a combining acute matches the alias `é` and spans two code
     points of the source.
   - **Offsets** are half-open `[start, end)` in code points of the **source** text, mapped back
@@ -754,6 +783,10 @@ that scopes nothing.
   Two records of one name with one `seq` that differ in any field raise `EvidenceConflict`, a defect
   of the provider; identical records collapse into one. Reading a fixture refuses a `seq` outside the
   range, so a value above 2⁵³ that a JS `Number` rounded is refused there too.
+- **Integers in JSON are read lexically** (D-ALATYR-CORPUS-TYPES). A reader checks the number's text
+  against `-?(0|[1-9][0-9]*)` within ±(2⁵³ − 1) before converting it, and refuses a fraction or an
+  exponent. Python reads `1.0000000000000001` as a float and JS as `1`; the lexical check refuses it
+  in both, so the twins never diverge on a value one of them rounded.
 
   A step's `closes_by` is a conjunction: every requirement must be met.
 - When a requirement is unmet, the answer gives the first reason that applies, in this order:
@@ -951,7 +984,8 @@ written. The consumer's write adapter performs the write on exactly the value th
 - `repeats` (optional) — see § [Stages and `repeats`](#stages-and-repeats).
 
 A step with no `closes_by` is an *action step*, such as `publish`. It never closes, so it may not be a
-predecessor of another step.
+predecessor of another step (D-ALATYR-ACTION-OPEN). A step is an action step by leaving the field out;
+an explicit `closes_by: []` is a compile error.
 
 **Only an action step writes** (D-ALATYR-WRITE-ALLOW). A step's `writes` are allowed when the step is
 `OPEN`, that is, when every predecessor is `CLOSED`. A step with `closes_by` may not declare `writes`:
@@ -964,9 +998,11 @@ gates a write is therefore always a predecessor of the action step that performs
 One evaluator (D-ALATYR-CLOSED) first computes each loop's state (§ [Bounded loops](#bounded-loops)),
 then gives every step its state, walking the steps in pipeline order:
 
-1. `CLOSED` — every predecessor is `CLOSED`, every `closes_by` requirement is met, and the step is not
-   reopened.
-2. `EXHAUSTED` — not `CLOSED`, and the step is in the span of an exhausted loop (D-ALATYR-LOOP-STOP).
+1. `CLOSED` — the step has at least one `closes_by` requirement, every predecessor is `CLOSED`, every
+   `closes_by` requirement is met, the step is not reopened, and it is not in the span of an exhausted
+   loop (D-ALATYR-EXHAUST-HOLD). An action step is never `CLOSED` (D-ALATYR-ACTION-OPEN).
+2. `EXHAUSTED` — the step is in the span of an exhausted loop (D-ALATYR-LOOP-STOP,
+   D-ALATYR-EXHAUST-HOLD).
 3. `BLOCKED` — a predecessor is not `CLOSED`.
 4. `OPEN` — otherwise.
 
@@ -998,23 +1034,29 @@ requirement and is required when it has several (D-ALATYR-LOOP-SPAN).
   The spans of two loops may not share a step; that is a compile error.
 
 The loop's state is computed **before** the walk over the steps (D-ALATYR-LOOP-STOP), from the
-records of the `on` requirement in the context's run:
+records that match the `on` requirement in the context's run and, inside a workflow, stage
+(D-ALATYR-LOOP-ATTEMPT). A record matches `on` when it has its name, its kind and its binding kind and,
+when `on` names `issuers`, one of them as issuer:
 
-- **An attempt is a spent value.** A binding value of the `on` requirement's kind at which it has a
-  failing record in this run is *spent*, and each spent value is one attempt, however many failing
-  records it holds. A retried flaky check at the same value spends no second round. Failures in other
-  runs spend nothing.
+- **An attempt is a spent value.** A binding value of the `on` requirement's kind at which a matching
+  record has an outcome other than `on`'s `outcome` is *spent*, and each spent value is one attempt,
+  however many such records it holds. A retried flaky check at the same value spends no second round.
+  Failures in other runs or stages, and records by an issuer `on` does not list, spend nothing. The
+  session does not filter, so a new session in the same run does not unspend a value.
 - **A spent value reopens the span.** While the context's current value of that kind is spent, no
   span step is `CLOSED`, whatever kind its own evidence binds and even with a `pass` recorded after
   the failure; the reason is `reopened`. So `next_steps` offers `back_to` again. A new round needs a
   changed binding: a failing review means something has to change.
 - **Exhaustion.** The loop is exhausted when its attempts reach `rounds` × (1 + its resumes).
-  Then every span step that is not `CLOSED` is `EXHAUSTED`, ahead of `BLOCKED` and `OPEN`, and
+  Then no span step is `CLOSED` at any binding value (D-ALATYR-EXHAUST-HOLD): every span step is
+  `EXHAUSTED` with the reason `exhausted`, ahead of `BLOCKED` and `OPEN`, so a pass recorded at a new
+  value does not open the write the loop gates. Until a `resume`,
   `next_steps` returns one `Handoff` to `on_exhausted` for the loop and no `Ready` for its span. The
   failure that exhausts the loop therefore never offers `back_to` once more. Exhaustion voids no
   evidence.
 - **Resume.** Only the `on_exhausted` party resumes an exhausted loop. It records the evidence
-  `loop:<step id>`, kind `INDEPENDENT`, outcome `resume`, in the run; each such record grants another
+  `loop:<step id>`, kind `INDEPENDENT`, outcome `resume`, in the run and stage; each such record
+  grants another
   `rounds` attempts. Spent values stay spent. alatyr cannot tell who wrote a record, so the host's
   provider for `loop:<step id>` returns only records the `on_exhausted` party made.
 
@@ -1022,7 +1064,8 @@ records of the `on` requirement in the context's run:
 
 **The pipeline's policy** (D-ALATYR-EVIDENCE-POLICY, D-ALATYR-OBSERVED-SCOPE). Every pipeline call
 reads a `Context` whose scope holds the keys `run` and `session`, and refuses one without them. Its
-policy is `OBSERVED → (run, session)`, `INDEPENDENT → ()`:
+policy is `OBSERVED → (run, session)`, `INDEPENDENT → ()`; when the scope also holds `stage`, as it does
+inside a workflow, the policy is `OBSERVED → (run, session, stage)` (D-ALATYR-STAGE-SCOPE):
 
 - `OBSERVED` evidence counts only within the run and the session that observed it. A new run, even in
   the same session and at the same binding, observes again, so yesterday's `pass` closes nothing.
@@ -1030,13 +1073,15 @@ policy is `OBSERVED → (run, session)`, `INDEPENDENT → ()`:
   `issuers`, such as `issuers: [ci]`, counts only records by them.
 
 A pipeline is one stage. A hand-off to another stage is a hand-off to another pipeline, through a
-workflow edge, and no `OBSERVED` record crosses it.
+workflow edge, and no `OBSERVED` record crosses it. Two stages may share a run, a session and a binding
+value, so the `stage` key is what keeps a `pass` observed in one stage from closing a requirement in
+the next.
 
 `repeats` lists names of evidence an earlier stage observed that this step establishes again, either
 by running the check itself or by reading it from an independent party. The compiler requires each
 name in `repeats` to appear in the step's own `closes_by`, and the render shows it. Such a name is
-closed only by a record of the **current run**, of either kind, so a later stage never trusts an
-earlier stage's self-check or an earlier run's result.
+closed only by a record of the **current run**, and inside a workflow of the current stage, of either
+kind, so a later stage never trusts an earlier stage's self-check or an earlier run's result.
 
 ### Composition
 
@@ -1115,7 +1160,7 @@ steps:
 def load(parsed: yamlsub.Parsed, *, fragments: Mapping[str, yamlsub.Parsed] = {}) -> Pipeline: ...
     # raises CompileError with findings
 def attest(pipeline: Pipeline, providers: Mapping[str, Provider], context: Context, *,
-           stage: str, by: str, written: tuple[model.Written, ...] = ()) -> Attestation: ...
+           stage: str, by: str, written: model.Written | None = None) -> Attestation: ...
 def check(pipeline: Pipeline, step: str, providers: Mapping[str, Provider], context: Context) -> Verdict: ...
 def may_write(pipeline: Pipeline, write: str, providers: Mapping[str, Provider], context: Context) -> WriteVerdict: ...
 def next_steps(pipeline: Pipeline, providers: Mapping[str, Provider], context: Context) -> tuple[Next, ...]: ...
@@ -1123,7 +1168,7 @@ def tree(pipeline: Pipeline, providers: Mapping[str, Provider], context: Context
 def render(pipeline: Pipeline) -> str: ...
 
 class StepState(enum.Enum):
-    CLOSED = "closed"        # predecessors closed, own requirements met
+    CLOSED = "closed"        # predecessors closed, own requirements met; never an action step
     OPEN = "open"            # predecessors closed, own requirements not met
     BLOCKED = "blocked"      # a predecessor is not closed
     EXHAUSTED = "exhausted"  # in the span of a loop that used every round
@@ -1133,7 +1178,8 @@ class Missing:
     step: str
     evidence: str
     kind: EvidenceKind
-    reason: str              # "absent" | "wrong-kind" | "stale-binding" | "wrong-issuer" | "wrong-scope" | "outcome" | "reopened"
+    reason: str              # pipeline: "absent" | "wrong-kind" | "stale-binding" | "wrong-issuer" | "wrong-scope" | "outcome" | "reopened" | "exhausted"
+                             # workflow: "absent" | "wrong-pipeline" | "wrong-issuer" | "stale-binding"
 
 @dataclass(frozen=True)
 class Verdict:
@@ -1172,10 +1218,10 @@ class Attestation:                   # a record that a whole stage closed
     pipeline: str                    # the pipeline's id
     digest: str                      # Pipeline.digest: the digest of its compiled form
     stage: str                       # the workflow stage it attests
-    scope: Pairs                     # the context's scope: run and session
+    scope: Pairs                     # the context's scope: run, session and stage
     by: str                          # the issuer
     before: Pairs                    # the snapshot the stage was decided on
-    after: Pairs                     # the bindings after its writes; equal to `before` without one
+    after: Pairs                     # the bindings after its write; equal to `before` without one
 ```
 
 A `Pipeline` carries its `id` and its `digest`: SHA-256 over its compiled form in canonical JSON
@@ -1202,6 +1248,8 @@ A `Pipeline` carries its `id` and its `digest`: SHA-256 over its compiled form i
   - a loop on an action step;
   - an action step used as a predecessor;
   - `writes` on a step with `closes_by`;
+  - an explicit `closes_by: []`;
+  - two requirements of one name in a step (`duplicate-requirement`);
   - a `repeats` name absent from the step's `closes_by`;
   - an unknown fragment, an include cycle or an include depth over 8;
   - a `duplicate-include`, or a `binds` key the fragment does not bind;
@@ -1212,14 +1260,18 @@ A `Pipeline` carries its `id` and its `digest`: SHA-256 over its compiled form i
 - `attest` evaluates the stage itself, with the same evaluator, so it cannot be fed verdicts from
   another pipeline or another snapshot (D-ALATYR-ATTEST). `context` is the snapshot the stage's
   writes were decided on, not the state after them: a write moves values such as the head commit,
-  and the checks before it hold at the earlier snapshot. It refuses unless:
+  and the checks before it hold at the earlier snapshot. It evaluates with `stage` set in the scope
+  (D-ALATYR-STAGE-SCOPE) and refuses a context whose scope names another stage. It refuses unless
+  (D-ALATYR-STAGE-WRITE):
+  - the pipeline has at most one action step, and that step declares `writes`;
   - every step with `closes_by` is `CLOSED` at `context`;
-  - for every action step, `written` holds a `Written` of one of its writes whose `before` equals
-    `context.bindings`;
-  - no two `Written` records give one binding kind different `after` values.
+  - with an action step, `written` is one `Written` of one of its writes whose `before` equals
+    `context.bindings`; without one, `written` is `None`.
 
-  `after` is `context.bindings` updated by every `Written.after`, so the next stage binds to what
-  the write produced, such as the new commit, not to what it started from. `attest` writes nothing:
+  `after` is `context.bindings` updated by `written.after`, so the next stage binds to what the
+  write produced, such as the new commit, not to what it started from. Without a write, `after`
+  equals `before`. A second write in one stage would run on a snapshot no check of the stage saw, so
+  a pipeline that writes twice is split into two stages. `attest` writes nothing:
   the stage's runner stores the record, and the workflow reads it (§ [The `workflow` domain](#the-workflow-domain)).
 
 ## Domains and adapters
@@ -1244,6 +1296,7 @@ id: delivery
 title: Delivery
 stages:
   - id: develop
+    binds: commit                    # a root stage that writes declares what its write hands on
     pipeline: pre-commit             # a pipeline passed in by id
   - id: ci
     after: [develop]
@@ -1296,12 +1349,27 @@ class StageWriteVerdict:
 - **An edge is a hand-off.** `after: [ci]` means the stage starts only when stage `ci` is `CLOSED`.
   Nothing observed in an earlier stage crosses it, by construction: the workflow reads attestations,
   never a stage's evidence.
-- **An attestation holds** for a stage (D-ALATYR-ATTEST) when its `pipeline` and `digest` are those of
-  the stage's pipeline, its `stage` is the stage's id, its `by` is one the stage's `attested_by` names
-  (any issuer when the field is absent), and its `after` value of the stage's `binds` equals the
-  context's current value. Otherwise the reason is `absent`, `stale-binding`, `wrong-pipeline` or
-  `wrong-issuer`. alatyr cannot authenticate an issuer; the host's `Attestations` store answers for
-  who wrote a record.
+- **An attestation matches** a stage (D-ALATYR-ATTEST) when its `pipeline` and `digest` are those of
+  the stage's pipeline, its `stage` is the stage's id, and its `by` is one the stage's `attested_by`
+  names (any issuer when the field is absent). The stage's attestation is the last matching one in
+  the order `read` returns, which is the order the host recorded them. alatyr cannot authenticate an
+  issuer; the host's `Attestations` store answers for who wrote a record.
+- **A hand-off is checked as a chain** (D-ALATYR-HANDOFF-CHAIN). The evaluator walks the stages in
+  workflow order:
+  1. a stage's attestation *links* when it matches, every upstream stage's attestation links, and
+     its `before` value of the stage's `binds` equals the `after` value of that key in each upstream
+     stage's attestation; a root stage's matching attestation links;
+  2. an attestation is *handed on* when a downstream stage's attestation links to it;
+  3. a stage is `CLOSED` when its attestation links and is either handed on or, when the stage has
+     `binds`, its `after` value of that key equals the context's current value.
+
+  So each hand-off is checked once, against the attestation that consumed it, and only the newest
+  attestations of the chain are compared with the current snapshot. In the example `develop` makes
+  commit `C1`, `ci` attests `C1`, and `release` makes `C2`: `release` is compared with the head,
+  while `develop` and `ci` stay `CLOSED` because the next stage consumed each of them. A head moved
+  outside the workflow makes the newest attestation stale, and only its stage runs again. The reasons
+  are `absent`, `wrong-pipeline` and `wrong-issuer` for a match, and `stale-binding` for a broken link
+  or a stale newest attestation.
 - **A stage's state** follows its upstream (D-ALATYR-STAGE-GATE). A stored attestation does not close
   a stage whose upstream stage is not `CLOSED`, so a stale hand-off upstream blocks everything after
   it, as a stale step does inside a pipeline. Inside an open stage the runner asks the pipeline's own
@@ -1314,10 +1382,15 @@ class StageWriteVerdict:
   (D-ALATYR-CLOSED), with no loops: a workflow is acyclic, and a cycle is a compile error.
 - **Nodes are pipelines only.** A workflow inside a workflow is not supported yet; it can be added
   later without changing a stage's contract.
-- A stage's fields are `id`, `pipeline`, `after`, `binds` and `attested_by` (optional, the issuers
-  whose attestation counts).
+- **Each stage has its own scope** (D-ALATYR-STAGE-SCOPE). `may_write` asks the stage's pipeline with
+  `stage` set to the stage's id in the context's scope; a runner that asks the pipeline's other calls
+  inside a stage passes the same key, and the host records the stage's evidence under it.
+- A stage's fields are `id`, `pipeline`, `after`, `binds` (the binding kind its hand-off carries) and
+  `attested_by` (optional, the issuers whose attestation counts).
 - Compile errors: an unknown pipeline, a repeated stage id, an unknown predecessor, a cycle, a stage
-  with predecessors and no `binds`, an unknown field.
+  with predecessors and no `binds`, a root stage whose pipeline writes and has no `binds`, a stage
+  whose pipeline has more than one action step or an action step without `writes`
+  (D-ALATYR-STAGE-WRITE), an unknown field.
 
 ### The `versioning` domain
 
@@ -1472,7 +1545,7 @@ def perform(verdict: StageWriteVerdict, sources: Iterable[Source],
 
 | Form | Function | Notes |
 |---|---|---|
-| Pipeline prose | `pipeline.render(pipeline)` | headings per step: role, predecessors, the evidence that closes it, the writes it allows, its loop (`back_to`, `rounds`, `on_exhausted`) and `repeats`, then its instructions verbatim |
+| Pipeline prose | `pipeline.render(pipeline)` | headings per step: role, predecessors, the evidence that closes it, the writes it allows, its loop (`back_to`, `rounds`, `on`, `on_exhausted`) and `repeats`, then its instructions verbatim |
 | Findings | `report.text(findings)`, `report.json(findings)` | sorted as in § [Determinism](#determinism), one line per finding with its location |
 | Node card | `report.card(graph, node, *, relations, depth, view)` | neighbours grouped by relation and direction, one support per neighbour with its origin |
 | Stable dump | `report.dump(graph, *, view) -> bytes` | jsonl, keys and records sorted, byte-identical for an identical graph whatever the order of declarations; the host writes it, and only when the bytes changed |
@@ -1488,7 +1561,7 @@ def perform(verdict: StageWriteVerdict, sources: Iterable[Source],
 ```
 
 - `alatyr.regions` provides `regions(text, *, allowed, required=()) -> tuple[Region, ...]` and
-  `replace(text, region_id, body) -> str`, with the fence and marker rules of § [Digest](#digest).
+  `replace(text, region_id, body, *, allowed) -> str`, with the fence and marker rules of § [Digest](#digest).
   The host reads and writes the file.
 - The digest of a document excludes the regions it allows, so regenerating a region does not move a
   reviewed document to `changed-after-review`.
@@ -1531,7 +1604,8 @@ would break the stdlib-only rule.
   plainly, without quotes; quoting changes nothing.
 - **Numbers and booleans.**
   - An `int` field accepts `-?(0|[1-9][0-9]*)` within ±(2⁵³ − 1), the range both twins hold exactly.
-  - A `float` field accepts `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?` with a finite value.
+  - There is no `float` field (D-ALATYR-CORPUS-TYPES): the twins format and round floats differently.
+    A consumer that needs a decimal declares a `str` field and converts it itself.
   - A `bool` field accepts `true` and `false` only.
 - Every file in the subset is valid YAML, so an editor and a full YAML parser read its structure the
   same way. A development-only test parses the corpus with a full parser, with implicit typing turned
@@ -1581,7 +1655,7 @@ def typed(parsed: Parsed, path: Path, field: Field) -> object: ... # the node at
 
 @dataclass(frozen=True)
 class Field:
-    kind: str                                    # "str" | "int" | "float" | "bool" | "list" | "map" | "record"
+    kind: str                                    # "str" | "int" | "bool" | "list" | "map" | "record"
     item: Field | None = None                    # the item of a list or a map
     fields: tuple[tuple[str, Field], ...] = ()   # the fields of a record
     required: bool = True
@@ -1645,10 +1719,25 @@ class SubsetError(ValueError):
     stamps and expectations are JSON. A fake source returns a listed sequence of values on
     successive reads, so a case can move a binding between a verdict and a write.
   - **An expectation** is `{"value": …}` in canonical JSON, or `{"error": {"type": …, …fields}}`
-    compared by type and fields, never by message. The typed errors and their fields:
-    `CompileError{findings}`, `SubsetError{line, column, construct}`, `RegionError{code, line}`,
-    `Moved{kind, expected, actual}`, `EvidenceConflict{name, seq}`, `VersionError{finding}`,
-    `ProviderMissing{name}`, `DigestMissing{node}`, `WriteRefused{missing}`.
+    compared by type and fields, never by message.
+  - **The typed errors.** This table is their single owner (D-ALATYR-CORPUS-TYPES); a section that
+    raises one names it and links here.
+
+    | Type | Fields | Raised by |
+    |---|---|---|
+    | `CompileError` | `findings` | `pipeline.load`, `workflow.load`, `ontology.load`, loading a `Registry`, `include` expansion |
+    | `SubsetError` | `line`, `column`, `construct` | `yamlsub.parse`, `yamlsub.typed` |
+    | `UnicodeInputError` | `path` | any public core call given a string with a lone surrogate (D-ALATYR-UNICODE-INPUT) |
+    | `RegionError` | `code`, `line` | `regions`, `replace`, `digest` |
+    | `CycleError` | `cycle` | `query.order` |
+    | `PipelineDefect` | `steps` | the step evaluator, when its order misses a step |
+    | `CallRefused` | `call`, `reason` | a pipeline call whose scope lacks `run` or `session` (`scope-missing`); `attest` on a context naming another stage (`stage-mismatch`), with a step not `CLOSED` (`stage-open`), with no matching `Written` (`written-missing`), or on a pipeline with several action steps (`stage-writes`) |
+    | `EvidenceConflict` | `name`, `seq` | reading evidence |
+    | `ProviderMissing` | `name` | a pipeline call whose requirement has no provider |
+    | `DigestMissing` | `node` | `node_state` |
+    | `VersionError` | `finding` | `versioning.current` |
+    | `Moved` | `kind`, `expected`, `actual` | `binding.guarded`, `write_gate.perform`, `check_index`, `commit` |
+    | `WriteRefused` | `missing` | `write_gate.perform` of both `write_gate` adapters |
   - **Permutations.** The runner also builds each case with its declarations reversed and rotated,
     and the answers must be byte-identical.
 - **Distribution** (D-ALATYR-PUBLISH): not published to a registry for now. A consumer pins a tag of
@@ -1658,12 +1747,13 @@ class SubsetError(ValueError):
 
 ## Plan
 
-Each phase ends with its acceptance met; the first one already meets the trunk decision.
+Each phase ends with its acceptance met; the first one already meets the trunk decision, and the
+first four reach the first real consumer (D-ALATYR-PLAN-ORDER).
 
 1. **Trunk — core and one pipeline.** `model`, `ontology`, `build`, `graph`, `order` and `cycles`,
    `evidence` (without stamps), `pipeline`, `pipeline.render`, `yamlsub`. A pre-commit pipeline
    declared in YAML. *Accept when:*
-   - the pipeline renders to prose, its loop and hand-off included;
+   - the pipeline renders to prose, its loop with its `on` requirement and its hand-off included;
    - `next_steps` and `check` answer from fake providers in tests;
    - `check` refuses a step whose chain lacks evidence and names that evidence, and a test fails when
      that check is removed;
@@ -1692,18 +1782,55 @@ Each phase ends with its acceptance met; the first one already meets the trunk d
      - failing attempts are counted per run, so failures in an earlier run spend nothing;
      - the failure that reaches the round limit returns a `Handoff` and offers no step of the span;
      - a `resume` record grants another `rounds` attempts;
+     - after exhaustion, a `pass` at a new binding value closes no span step and `may_write` refuses,
+       until a `resume`;
+     - a failing record by an issuer `on` does not list spends no round, and a new session in the same
+       run does not unspend a value;
+   - an action step whose predecessors are `CLOSED` is `OPEN` to `check`, `next_steps` and `may_write`
+     alike, and stays `OPEN` after its write;
    - each compile error of § [Calls](#calls) except the `include` ones is rejected with its reason,
-     `writes` on a step with `closes_by` included;
+     `writes` on a step with `closes_by`, an explicit `closes_by: []` and `duplicate-requirement`
+     included;
    - the import-isolation test passes: standard library and `alatyr` only, nothing from `alatyr`
-     inside `alatyr/yamlsub/`, only the listed edges between domains, and no I/O module or `open`
-     outside a tool adapter; and `alatyr.yamlsub`, imported in a fresh interpreter, loads no other
+     inside `alatyr/yamlsub/`, only the listed edges between domains, and outside a tool adapter only
+     the allowlisted standard-library modules and none of the forbidden builtins; and
+     `alatyr.yamlsub`, imported in a fresh interpreter, loads no other
      `alatyr` module;
+   - the isolation test fails on `import io` with `io.open(...)`, on `import urllib.request as r` and
+     on `from os import open as o` placed in a domain module;
+   - an integer written `1.0`, `1e0` or `1.0000000000000001` in a JSON fixture is refused, and a lone
+     surrogate in a string passed to `build` directly raises `UnicodeInputError` with its path;
    - `alatyr.yamlsub` parses, types and emits the pipeline file and its own corpus, refuses what is
      outside the subset with the line, column and construct, and `parse(emit(v)).value == v` holds;
      an escaped surrogate pair reads as one code point, a lone surrogate is refused, and columns
      count code points;
-2. **Queries and reports.** `dangling`, `orphans`, `reach`, `path`, `neighbourhood`, `blocking`,
-   `proposals`, `diff`; `report` text, JSON, card, dump, diff and the HTML explorer; generated regions.
+2. **`binding`, its git adapter and the pipeline's `write_gate` adapter**
+   (§ [Domains and adapters](#domains-and-adapters)).
+   *Accept when*, in a temporary repository:
+   - `GitSource` returns the staged tree, the head and their pair;
+   - `check_index` refuses when the index or the head moved after the verdict;
+   - `write_gate.perform` refuses a write the verdict does not allow;
+   - `write_gate.perform` refuses when any source of the snapshot moved between the verdict and the
+     write, not only the one the write touches;
+   - `commit` refuses when `HEAD` moved;
+   - `commit` makes a commit whose tree and parent are the verdict's, and `Written.after` names it;
+3. **Generated regions.** `alatyr.regions`: `Region`, `regions`, `replace`, `RegionError`
+   (§ [Rendering and reports](#rendering-and-reports)). *Accept when:*
+   - a marker that is unpaired, nested, repeated or not in `allowed` is an error with its code
+     (`region-unpaired`, `region-nested`, `region-repeated`, `region-not-allowed`), and a required
+     region the text lacks is `region-missing`;
+   - a marker inside a four-backtick fence that holds a three-backtick line is text, a marker after
+     an unclosed fence is text, and a line that only resembles a marker is text;
+   - `replace` refuses a body with an unclosed fence or a marker line as `region-body`;
+   - `pipeline.render` lands in a region by `replace`, and `regions` reads it back unchanged.
+4. **The first host: its commit gate.** akmon's adapter: its pre-commit pipeline as alatyr data with
+   its prose rendered into its pipeline document, and a commit path built on `write_gate` and
+   `binding/adapters/git`. Tracked in akmon, not here. *Accept when*, in a test repository, a commit
+   without a passing review, and a commit after the index or the head changed, are both refused, and a
+   reviewed commit goes through with the reviewed tree and parent; a hand-edited generated region is
+   the finding `region-stale`, and a deleted mandatory region is `region-missing`.
+5. **Queries and reports.** `dangling`, `orphans`, `reach`, `path`, `neighbourhood`, `blocking`,
+   `proposals`, `diff`; `report` text, JSON, card, dump, diff and the HTML explorer.
    *Accept when:*
    - each query has a case in the conformance corpus, including ties between shortest paths, a
      component with several cycles, conditional branches and unresolved edges;
@@ -1712,6 +1839,7 @@ Each phase ends with its acceptance met; the first one already meets the trunk d
    - `2026-01-01` and `2026-01-01T00:00:00Z` give one edge key;
    - `names_in` returns source offsets for a decomposed accent, and the leftmost-longest match for
      overlapping aliases;
+   - conjoining Hangul jamo match the precomposed alias in `build` and `names_in` alike;
    - a component over the branch limit is a `too-many-branches` error that fails an `acyclic`
      relation, and the branch count of six keys with one named value each is 64;
    - no query answer, `proposals`, `diff`, card, dump or explorer passes through or names a node or
@@ -1723,19 +1851,16 @@ Each phase ends with its acceptance met; the first one already meets the trunk d
    - an orphan rule's `trust` raises the view's threshold and never lowers it;
    - the registry resolves exact aliases, refuses an ambiguous one, and leaves an unknown name a gap;
    - the explorer opens offline from one file.
-3. **Stamps and derived states.** `digest`, `Stamp`, `node_state`. *Accept when:*
+6. **Stamps and derived states.** `digest`, `Stamp`, `node_state`. *Accept when:*
    - the corpus holds reference digests;
    - a node and a material of one name keep their own digests, a missing node digest raises
      `DigestMissing`, and a missing neighbour digest is `basis-changed`;
    - a change to a predecessor, or its replacement by a node with an equal digest, moves a stamped node
      to `basis-changed`;
    - a change inside an allowed generated region moves nothing;
-   - a malformed or unknown marker is an error with its code, and a required region the text lacks
-     is `region-missing`;
-   - a marker inside a four-backtick fence that holds a three-backtick line is text, a marker after
-     an unclosed fence is text, and a line that only resembles a marker is text;
-   - `replace` refuses a body with an unclosed fence or a marker line as `region-body`.
-4. **Composition and versioning.** `include`, `attest`, the `workflow` and `versioning` domains.
+   - a line that only resembles a marker stays in the digest.
+7. **Composition and versioning.** `include`, `attest`, the `workflow` domain with its `write_gate`
+   adapter, and the `versioning` domain.
    *Accept when:*
    - an included fragment expands with prefixed ids and wires its entry and exit steps;
    - an unknown fragment, an include cycle and an include depth over 8 are refused;
@@ -1747,33 +1872,27 @@ Each phase ends with its acceptance met; the first one already meets the trunk d
    - an attestation of another pipeline, another digest, another stage or an issuer not in
      `attested_by` does not close a stage;
    - `attest` refuses a stage with an open step, and a stage with an action step but no matching
-     `Written`;
+     `Written`; a stage without an action step attests with `after` equal to `before`;
+   - a stage whose pipeline has two action steps, or an action step without `writes`, and a root stage
+     that writes without `binds`, are compile errors;
    - after a stage's write, the next stage binds to the value the write produced (the new commit);
+   - the example workflow with its root `develop`: `develop` writes `C1`, `ci` attests `C1`, `release`
+     writes `C2`, and `develop` and `ci` stay `CLOSED`; a head moved outside the workflow then makes
+     only `release` stale;
+   - an `OBSERVED` `pass` recorded in one stage does not close a requirement of another stage with the
+     same run, session and binding, and a `repeats` name is not closed by a record of another stage;
    - a one-step inline pipeline works as a stage;
    - `current` and `as_of` follow the consumer's revision order, and a fork is a finding that
      `history` and `as_of` return and `current` raises;
    - `as_of` keeps an edge to a superseded edition with both its ends and drops editions after the
      revision with their edges.
-5. **`binding`, its git adapter and both `write_gate` adapters** (§ [Domains and adapters](#domains-and-adapters)).
-   *Accept when*, in a temporary repository:
-   - `GitSource` returns the staged tree, the head and their pair;
-   - `check_index` refuses when the index or the head moved after the verdict;
-   - `write_gate.perform` refuses a write the verdict does not allow;
-   - `write_gate.perform` refuses when any source of the snapshot moved between the verdict and the
-     write, not only the one the write touches;
-   - `commit` refuses when `HEAD` moved;
-   - `commit` makes a commit whose tree and parent are the verdict's, and `Written.after` names it;
    - the workflow's `write_gate` refuses a write in a stage that is not `OPEN`.
-6. **The first host.** akmon's adapter: its pre-commit pipeline as alatyr data with its prose rendered
-   into its pipeline document, a commit path built on `write_gate` and `binding/adapters/git`, the
-   traceability ontology and extractors, and the findings in its check command. Tracked in akmon, not
-   here. *Accept when*, in a test repository, a commit without a passing review, and a commit after the
-   index or the head changed, are both refused, and a reviewed commit goes through with the reviewed
-   tree and parent; a hand-edited generated region is the finding `region-stale`, and a deleted
-   mandatory region is `region-missing`.
-7. **The JavaScript twin**, passing the whole corpus, permutations included. Adapters are per
+8. **The first host: its traceability.** akmon's traceability ontology and extractors, and the
+   findings of the queries in its check command. Tracked in akmon, not here. *Accept when* a dangling
+   citation in its specifications is a finding of its check command, named with its location.
+9. **The JavaScript twin**, passing the whole corpus, permutations included. Adapters are per
    language and are not part of the corpus.
-8. **azvedi** adopts the core for its study plan with its own ontology (`unit`, `requires`,
+10. **azvedi** adopts the core for its study plan with its own ontology (`unit`, `requires`,
    `recommends`, `study_gap`; an unresolved reference stays the built-in `gap`). What it needs from
    the core and does not find is a change here, with a corpus case. *Accept when* its study order and blocking path come from alatyr
    queries.

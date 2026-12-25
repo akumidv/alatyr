@@ -10,5 +10,5 @@ The id is typed — `A` architecture · `C` code · `N` analysis · `L` learning
 and the owning role follows from that letter, so it is not a separate field. Status is one of
 `active | blocked | deferred | done`.
 
-- A1 · classify archetype and language · active · pick archetype/language per ARCHETYPES.md; import its language profile
-- C1 · pin the test runner · active · record `[test].runner` in `_aitna/.akmon.toml`, reusing this project's manager
+- A2 · decide design review round 3 majors · active · decide the 21 major findings of codex round 3, phase-1 ones first · [detail](../docs/reviews/alatyr-design-review-2026-12-06.md#4-codex-review-round-3-2026-12-25-as-is)
+- C2 · phase 1 trunk · active · core plus one pipeline meeting Plan phase 1 acceptance · [detail](../docs/design/alatyr.md#plan)
