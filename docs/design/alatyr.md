@@ -11,8 +11,9 @@ D-ALATYR-FENCES through D-ALATYR-EDGE-TEXT its major findings 17 to 19, and D-AL
 question raised while deciding them, on 2026-12-11. Every
 finding of the second round is decided. D-ALATYR-ACTION-OPEN through D-ALATYR-STAGE-SCOPE answer the
 blocking findings of the third round, D-ALATYR-EXHAUST-HOLD through D-ALATYR-UNICODE-INPUT its major
-findings 6, 7, 17, 18 and 20, and D-ALATYR-PLAN-ORDER the order of the plan, on 2026-12-25; its other
-major findings are being decided.
+findings 6, 7, 17, 18 and 20, D-ALATYR-PLAN-ORDER the order of the plan, and D-ALATYR-WRITE-DISPATCH
+through D-ALATYR-FENCE-COLUMN its major findings 1, 2, 5, 15 and 16, on 2026-12-25; its other major
+findings are being decided.
 
 *Alatyr* (Алатырь) is the sacred stone on the island of Buyan: rivers flow from under it, and every
 road of the world starts from it. Here the roads are the links between what a project already has —
@@ -135,7 +136,7 @@ the consumer, built on whichever layer fits
 | D-ALATYR-VERSIONING | The `versioning` domain: a `Scheme` (the consumer's supersedes relation, the revision attr, the revision order), `history`, `current` and `as_of`. Revisions are opaque and ordered by the consumer; a fork is a finding (§ [The `versioning` domain](#the-versioning-domain)). |
 | D-ALATYR-COMPOSITION | Pipelines are composed two ways. `include` reuses a fragment of steps inside one stage, expanded at compile time. The `workflow` domain is a graph of stages, each a pipeline; on its edges only an `INDEPENDENT` attestation that the upstream stage closed is read, and `attest` builds that record (§ [Composition](#composition), § [The `workflow` domain](#the-workflow-domain)). |
 | D-ALATYR-WRITE-ALLOW | Only an action step (no `closes_by`) may declare `writes`, and it allows them when every predecessor is `CLOSED`. A step with `closes_by` and `writes` is a compile error, so no write runs before the checks that gate it have passed (§ [The pipeline module](#the-pipeline-module)). |
-| D-ALATYR-WRITE-OP | A write is performed on the whole snapshot it was decided on. `perform` re-reads **every** source of the snapshot, refuses with `Moved` if any value differs, and hands the operation the verdict's bindings. It returns a `Written` record with the bindings before and after the write. In git, a staged-diff review binds to `change`, the pair of the head commit and the staged tree. The guarantee is `commit` with compare-and-swap; `check_index` is only a preliminary check for a hook (§ [The `binding` domain](#the-binding-domain), § [A.1](#a1-a-pre-commit-pipeline)). |
+| D-ALATYR-WRITE-OP | A write is performed on the whole snapshot it was decided on. The guarded write re-reads **every** source of the snapshot, refuses with `Moved` if any value differs, and hands the operation the verdict's bindings. It returns a `Written` record with the bindings before and after the write. In git, a staged-diff review binds to `change`, the pair of the head commit and the staged tree. The guarantee is `commit` with compare-and-swap; `check_index` is only a preliminary check for a hook (§ [The `binding` domain](#the-binding-domain), § [A.1](#a1-a-pre-commit-pipeline)). |
 | D-ALATYR-STAGE-GATE | Inside a workflow, a write is asked through `workflow.may_write`: the stage must be `OPEN` (every upstream stage `CLOSED` at the current snapshot), and then the stage's pipeline answers. A stage is `CLOSED` only when its attestation holds and every upstream stage is `CLOSED`. `workflow/adapters/write_gate` is the usage model for it (§ [The `workflow` domain](#the-workflow-domain)). |
 | D-ALATYR-ATTEST | `attest` evaluates the stage itself on the snapshot the write was decided on. The attestation records the pipeline id and the digest of its compiled form, the stage, the scope (run and session), the issuer, and the bindings before and after the stage's writes. The next stage binds to the value **after** the write. A workflow counts an attestation only if its pipeline, digest, stage and issuer match the declaration (§ [Calls](#calls), § [The `workflow` domain](#the-workflow-domain)). |
 | D-ALATYR-LOOP-STOP | Loop state is computed before the walk. A step in the span of an exhausted loop that is not `CLOSED` is `EXHAUSTED`, ahead of `BLOCKED` and `OPEN`, so the last failure returns a `Handoff` and offers no round. A binding value at which the loop step failed in the run is spent: no later record at it closes a span step. Only an `INDEPENDENT` `resume` record from the loop's `on_exhausted` party grants more rounds (§ [Bounded loops](#bounded-loops)). |
@@ -169,6 +170,10 @@ the consumer, built on whichever layer fits
 | D-ALATYR-CORPUS-TYPES | `Field.kind` has no `float`: a consumer that needs a decimal declares a `str` field and converts it. Every integer read from JSON is checked lexically before conversion, so `1.0` and `1e0` are refused by both twins alike. One table of typed errors is the single owner of their types, fields and raising calls, and `Missing.reason` lists the pipeline and workflow reasons (§ [Packaging](#packaging)). |
 | D-ALATYR-UNICODE-INPUT | Every string a public core call takes is Unicode scalar values; a lone surrogate raises `UnicodeInputError{path}`. A segment boundary is a position before a character of combining class 0 where NFC of the segment before it, followed by that character, equals that segment's NFC followed by it; `build` and `names_in` both match aliases by NFC over these segments, so conjoining Hangul jamo match the precomposed alias in both (§ [Registry](#registry)). This refines D-ALATYR-NAMES-IN. |
 | D-ALATYR-PLAN-ORDER | The plan reaches its first real consumer first: the trunk, then `binding` with the git adapter and the pipeline's `write_gate`, then generated regions, then the host's commit gate. Queries and reports, stamps, composition and versioning, the host's traceability, the JavaScript twin and the second consumer follow (§ [Plan](#plan)). |
+| D-ALATYR-WRITE-DISPATCH | A `write_gate` asks and writes in one call: `write` takes one snapshot, asks `may_write` on it, and runs `binding.guarded` with the operation the host registered under the write's name, so the decision is made when the write runs and no verdict or operation can be swapped in. `gate` stays a read-only preview. The workflow's `write` sets `stage` in the scope. `write_gate` is a correctness aid for an honest host, not a security boundary. This replaces `perform` of D-ALATYR-WRITE-OP (§ [`pipeline/adapters/write_gate`](#pipelineadapterswrite_gate)). |
+| D-ALATYR-INDEX-RUN | Evidence bound to `tree` is produced on that tree, materialised apart from the working copy by `binding/adapters/git` `checkout_tree`, so a `pass` describes what is committed and not the unstaged edits (§ [`binding/adapters/git`](#bindingadaptersgit)). |
+| D-ALATYR-BODY-END | A non-empty body of `replace` ends in `\n`, or `replace` refuses it with `region-body` at the body's last line; an empty body is allowed, and every render ends in `\n`. `RegionError` carries `code`, `line` and `id`; `region-missing` has `line` null and names the first missing id in code-point order, in `regions` and for a `region_id` `replace` does not find (§ [Digest](#digest)). |
+| D-ALATYR-FENCE-COLUMN | Fences and markers are recognised at column 1 only, and containers (list items, block quotes) are not parsed: an indented or prefixed fence-like or marker-like line is text. Every such column-1 line also ends an open list item or paragraph in CommonMark, so the scanner agrees with CommonMark on every line it recognises. This replaces the indent rule of D-ALATYR-FENCES (§ [Digest](#digest)). |
 
 The `D-ENGINE-*` codes predate the name `alatyr` (D-ENGINE-NAME) and are kept as recorded. A letter
 after a code names the option the owner chose in the decision discussion; the options themselves are
@@ -253,9 +258,9 @@ alatyr/
 | `alatyr.workflow` | domain: `load`, `stages`, `next_stages`, `may_write`, `render` | `pipeline`, core |
 | `alatyr.versioning` | domain: `Scheme`, `History`, `Projection`, `VersionError`, `history`, `current`, `as_of` | core |
 | `alatyr.binding` | domain: `Source`, `context`, `guarded`, `Moved` | core |
-| `alatyr.binding.adapters.git` | tool adapter: `GitSource`, `check_index`, `commit` | `binding`, core; `subprocess` |
-| `alatyr.pipeline.adapters.write_gate` | usage adapter: `gate`, `perform` | `pipeline`, `binding`, core |
-| `alatyr.workflow.adapters.write_gate` | usage adapter: `gate`, `perform` for a write inside a stage | `workflow`, `pipeline`, `binding`, core |
+| `alatyr.binding.adapters.git` | tool adapter: `GitSource`, `check_index`, `commit`, `checkout_tree` | `binding`, core; `subprocess` |
+| `alatyr.pipeline.adapters.write_gate` | usage adapter: `gate`, `write` | `pipeline`, `binding`, core |
+| `alatyr.workflow.adapters.write_gate` | usage adapter: `gate`, `write` for a write inside a stage | `workflow`, `pipeline`, `binding`, core |
 
 - **Isolation is tested** (D-ALATYR-IMPORTS). A test walks every module's imports with `ast` and
   fails on anything outside the standard library and `alatyr` itself, and on any import of `alatyr`
@@ -831,24 +836,31 @@ def digest(parts: Iterable[Part], *, allowed: Collection[str] = ()) -> str: ... 
   3. the body's byte length in decimal ASCII, then `:`, then the body.
 - **The digest** is `d1:` followed by the lowercase hex of sha256 over the concatenation. The
   generation prefix makes a change in canonicalisation visible.
-- **Code fences** follow CommonMark (D-ALATYR-FENCES). A fence opens on a line with at most 3 spaces
-  of indent and 3 or more `` ` `` or `~`; a backtick fence's info string holds no backtick. It closes
-  on a line of the same character, at least as long, with at most 3 spaces of indent and nothing
-  after but spaces or tabs. A document shows a fence inside an example with a longer outer fence.
+- **Code fences** are recognised at column 1 only (D-ALATYR-FENCES, D-ALATYR-FENCE-COLUMN). A fence
+  opens on a line that starts with 3 or more `` ` `` or `~`; a backtick fence's info string holds no
+  backtick. It closes on a line that starts with the same character, at least as long, with nothing
+  after but spaces or tabs. Containers — list items and block quotes — are not parsed: a fence or a
+  marker inside one is indented or prefixed, so it is text. A column-1 fence or marker line also ends
+  an open list item or paragraph in CommonMark, so the scanner agrees with CommonMark on every line
+  it recognises. Not supported: a column-1 marker inside a top-level fence indented 1 to 3 spaces, or
+  inside an HTML block, counts as a marker; a document does not put one there. A document shows a fence inside an example with a longer outer fence.
   An unclosed fence runs to the end of the document: its markers are ignored and its text stays in
   the digest.
 - **Markers** are those of § [Rendering and reports](#rendering-and-reports). A marker counts only
-  outside a fence, as a whole line with at most 3 spaces of indent, no tab and nothing else: exactly
+  outside a fence, as a whole line starting at column 1, no tab and nothing else: exactly
   `<!-- alatyr:begin <id> -->` or `<!-- alatyr:end <id> -->`. A line that only resembles a marker is
   plain text. A region id matches `[A-Za-z0-9][A-Za-z0-9._/-]*` and has at most 128 characters.
-  Each of the following raises `RegionError` with its code and line:
+  Each of the following raises `RegionError` with its code, line and id (D-ALATYR-BODY-END):
   - an unpaired marker, `region-unpaired`;
   - a nested marker, `region-nested`;
   - a region id repeated within a document, `region-repeated`;
   - a region id not in `allowed`, `region-not-allowed`;
-  - in `regions`, an id of `required` the document lacks, `region-missing`;
+  - in `regions`, an id of `required` the document lacks, and in `replace`, a `region_id` the
+    document lacks, `region-missing`, with `line` null and the first missing id in code-point order;
   - in `replace`, a body with an unclosed fence or a marker line, `region-body`, with the line
-    within the body (D-ALATYR-BODY-FENCE). The body is inserted exactly as given or not at all.
+    within the body (D-ALATYR-BODY-FENCE), and a non-empty body that does not end in `\n`,
+    `region-body` at the body's last line; an empty body is allowed. The body is inserted exactly as
+    given or not at all.
 
   An arbitrary marker therefore cannot hide hand-written text from the digest.
 - The conformance corpus holds reference digests, so the twin produces the same bytes.
@@ -1488,15 +1500,22 @@ def commit(repo: str, expected: Pairs, message: str) -> str: ...
     # commits exactly the expected tree on the expected parent with `git commit-tree`, then moves
     # HEAD with `git update-ref HEAD <new> <expected commit>`, which fails if HEAD moved;
     # returns the new commit
+def checkout_tree(repo: str, tree: str, dest: str) -> None: ...
+    # writes the files of `tree` into the empty directory `dest`, apart from the working copy and
+    # the index, through a temporary index file, `git read-tree` and `git checkout-index --prefix`
 ```
 
 - The binding kinds get their meaning here: `tree` is the staged index, `commit` the head, and
   `change` the pair of both, which is what a staged diff is. A check of the tree alone, such as tests,
   binds to `tree`. A review of the staged diff binds to `change`: the same index over a moved head is a
   different diff. Neither binds to the commit it gates (§ [A.1](#a1-a-pre-commit-pipeline)).
+- **Evidence bound to `tree` is produced on that tree** (D-ALATYR-INDEX-RUN). A check that binds to
+  `tree`, such as tests, runs in a directory `checkout_tree` filled with that tree, not in the working
+  copy: unstaged edits there would make a `pass` describe something other than what is committed. A
+  check that needs untracked build artefacts or an environment prepares them in that directory.
 - **`commit` is the guarantee** (D-ALATYR-WRITE-OP). It writes the verified tree on the verified
-  parent, and compare-and-swap on `HEAD` refuses if the head moved. It is the operation a runner hands
-  to `write_gate.perform`.
+  parent, and compare-and-swap on `HEAD` refuses if the head moved. It is the operation a runner
+  registers for its commit write in `write_gate.write`.
 - **`check_index` only narrows the window.** git builds the commit from the index after the
   `pre-commit` hook returns, so a change between the hook's check and git's own write is not seen.
   A host that needs the guarantee commits through `commit`, not through `git commit` with a hook.
@@ -1504,17 +1523,31 @@ def commit(repo: str, expected: Pairs, message: str) -> str: ...
 
 ### `pipeline/adapters/write_gate`
 
-The usage model "ask before an outward write, then write guarded", for a hook or a runner.
+The usage model "ask before an outward write, then write guarded", for a hook or a runner
+(D-ALATYR-WRITE-DISPATCH).
 
 ```python
 def gate(pipeline: Pipeline, write: str, providers: Mapping[str, Provider],
          sources: Iterable[Source], *, scope: Pairs) -> WriteVerdict: ...
-    # takes one snapshot from the sources and asks may_write on it
-def perform(verdict: WriteVerdict, sources: Iterable[Source],
-            operation: Callable[[Pairs], T]) -> Written[T]: ...
-    # raises WriteRefused with the verdict's missing evidence unless allowed, then
-    # binding.guarded(verdict.bindings, sources, verdict.write, operation)
+    # a read-only preview: one snapshot from the sources and may_write on it; writes nothing
+def write(pipeline: Pipeline, write: str, providers: Mapping[str, Provider],
+          sources: Iterable[Source], operations: Mapping[str, Callable[[Pairs], T]], *,
+          scope: Pairs) -> Written[T]: ...
+    # takes one snapshot, asks may_write on it, and raises WriteRefused unless it is allowed and
+    # `operations` holds the write; then binding.guarded(verdict.bindings, sources, write,
+    # operations[write])
+
+class WriteRefused(Exception):
+    write: str
+    reason: str                             # "not-allowed" | "no-step" | "no-operation"
+    missing: tuple[Missing, ...]            # the evidence or attestations missing, for "not-allowed"
 ```
+
+- **One call decides and writes.** The evidence is read when the write runs, so a `fail` recorded
+  after a preview voids the write even though no binding moved. The host registers its operations by
+  write name, so it cannot hand a verdict for one write to the operation of another, and no verdict
+  is passed in to be forged. The window left between the provider read and the compare-and-swap is
+  the one D-ALATYR-SNAPSHOT accepts.
 
 - It knows no tool: the sources and the operation are passed in. With `GitSource` and
   `binding.adapters.git.commit` it is a pre-commit gate; with other sources it gates another write.
@@ -1525,17 +1558,19 @@ def perform(verdict: WriteVerdict, sources: Iterable[Source],
 
 ### `workflow/adapters/write_gate`
 
-The same usage model for a write inside a workflow stage (D-ALATYR-STAGE-GATE).
+The same usage model for a write inside a workflow stage (D-ALATYR-STAGE-GATE,
+D-ALATYR-WRITE-DISPATCH).
 
 ```python
 def gate(workflow: Workflow, stage: str, write: str, attestations: Attestations,
          providers: Mapping[str, Provider], sources: Iterable[Source], *,
          scope: Pairs) -> StageWriteVerdict: ...
-    # takes one snapshot from the sources and asks workflow.may_write on it
-def perform(verdict: StageWriteVerdict, sources: Iterable[Source],
-            operation: Callable[[Pairs], T]) -> Written[T]: ...
-    # raises WriteRefused with the missing attestations or evidence unless allowed, then
-    # binding.guarded as above
+    # a read-only preview: one snapshot and workflow.may_write on it
+def write(workflow: Workflow, stage: str, write: str, attestations: Attestations,
+          providers: Mapping[str, Provider], sources: Iterable[Source],
+          operations: Mapping[str, Callable[[Pairs], T]], *, scope: Pairs) -> Written[T]: ...
+    # sets `stage` in the scope (D-ALATYR-STAGE-SCOPE), asks workflow.may_write on one snapshot,
+    # raises WriteRefused unless allowed and registered, then binding.guarded as above
 ```
 
 - A host uses one of the two gates for a given write: this one when the pipeline runs as a stage of a
@@ -1560,6 +1595,7 @@ def perform(verdict: StageWriteVerdict, sources: Iterable[Source],
 <!-- alatyr:end pipeline/pre-commit -->
 ```
 
+- Every render ends in `\n`, so it can be a region's body as is (D-ALATYR-BODY-END).
 - `alatyr.regions` provides `regions(text, *, allowed, required=()) -> tuple[Region, ...]` and
   `replace(text, region_id, body, *, allowed) -> str`, with the fence and marker rules of § [Digest](#digest).
   The host reads and writes the file.
@@ -1716,7 +1752,9 @@ class SubsetError(ValueError):
   - **A case** is `conformance/<case>/case.json` (D-ALATYR-CORPUS-FORMAT) beside its input files.
     `inputs` names the files; `steps` lists `{call, args, context: {bindings, scope}, expect}`.
     Inputs are YAML only where they are YAML in real use (declarations, the ontology); evidence,
-    stamps and expectations are JSON. A fake source returns a listed sequence of values on
+    stamps and expectations are JSON. A fake provider likewise returns a listed sequence of record
+    sets, so a case can record a `fail` between a preview and a write. A fake source returns a
+    listed sequence of values on
     successive reads, so a case can move a binding between a verdict and a write.
   - **An expectation** is `{"value": …}` in canonical JSON, or `{"error": {"type": …, …fields}}`
     compared by type and fields, never by message.
@@ -1728,7 +1766,7 @@ class SubsetError(ValueError):
     | `CompileError` | `findings` | `pipeline.load`, `workflow.load`, `ontology.load`, loading a `Registry`, `include` expansion |
     | `SubsetError` | `line`, `column`, `construct` | `yamlsub.parse`, `yamlsub.typed` |
     | `UnicodeInputError` | `path` | any public core call given a string with a lone surrogate (D-ALATYR-UNICODE-INPUT) |
-    | `RegionError` | `code`, `line` | `regions`, `replace`, `digest` |
+    | `RegionError` | `code`, `line` (null for `region-missing`), `id` | `regions`, `replace`, `digest` |
     | `CycleError` | `cycle` | `query.order` |
     | `PipelineDefect` | `steps` | the step evaluator, when its order misses a step |
     | `CallRefused` | `call`, `reason` | a pipeline call whose scope lacks `run` or `session` (`scope-missing`); `attest` on a context naming another stage (`stage-mismatch`), with a step not `CLOSED` (`stage-open`), with no matching `Written` (`written-missing`), or on a pipeline with several action steps (`stage-writes`) |
@@ -1736,8 +1774,8 @@ class SubsetError(ValueError):
     | `ProviderMissing` | `name` | a pipeline call whose requirement has no provider |
     | `DigestMissing` | `node` | `node_state` |
     | `VersionError` | `finding` | `versioning.current` |
-    | `Moved` | `kind`, `expected`, `actual` | `binding.guarded`, `write_gate.perform`, `check_index`, `commit` |
-    | `WriteRefused` | `missing` | `write_gate.perform` of both `write_gate` adapters |
+    | `Moved` | `kind`, `expected`, `actual` | `binding.guarded`, `write` of both `write_gate` adapters, `check_index`, `commit` |
+    | `WriteRefused` | `write`, `reason`, `missing` | `write` of both `write_gate` adapters |
   - **Permutations.** The runner also builds each case with its declarations reversed and rotated,
     and the answers must be byte-identical.
 - **Distribution** (D-ALATYR-PUBLISH): not published to a registry for now. A consumer pins a tag of
@@ -1809,11 +1847,15 @@ first four reach the first real consumer (D-ALATYR-PLAN-ORDER).
    *Accept when*, in a temporary repository:
    - `GitSource` returns the staged tree, the head and their pair;
    - `check_index` refuses when the index or the head moved after the verdict;
-   - `write_gate.perform` refuses a write the verdict does not allow;
-   - `write_gate.perform` refuses when any source of the snapshot moved between the verdict and the
+   - `write_gate.write` refuses a write the pipeline does not allow and a write with no registered
+     operation, each with its reason, and runs the operation registered under the write's name and
+     no other;
+   - `write_gate.write` refuses when any source of the snapshot moved between its snapshot and the
      write, not only the one the write touches;
+   - a `fail` recorded after `gate` at unchanged bindings makes `write` refuse;
    - `commit` refuses when `HEAD` moved;
    - `commit` makes a commit whose tree and parent are the verdict's, and `Written.after` names it;
+   - `checkout_tree` writes the staged content, not the unstaged edits of the working copy.
 3. **Generated regions.** `alatyr.regions`: `Region`, `regions`, `replace`, `RegionError`
    (§ [Rendering and reports](#rendering-and-reports)). *Accept when:*
    - a marker that is unpaired, nested, repeated or not in `allowed` is an error with its code
@@ -1821,14 +1863,20 @@ first four reach the first real consumer (D-ALATYR-PLAN-ORDER).
      region the text lacks is `region-missing`;
    - a marker inside a four-backtick fence that holds a three-backtick line is text, a marker after
      an unclosed fence is text, and a line that only resembles a marker is text;
-   - `replace` refuses a body with an unclosed fence or a marker line as `region-body`;
+   - `replace` refuses a body with an unclosed fence or a marker line as `region-body`, and a
+     non-empty body without a final `\n`; it accepts an empty body;
+   - `region-missing` has `line` null and names the first missing id, in `regions` and in `replace`;
+   - a fence and a marker inside a list item and inside a block quote are text, and an indented
+     marker line is text and stays in the digest;
    - `pipeline.render` lands in a region by `replace`, and `regions` reads it back unchanged.
 4. **The first host: its commit gate.** akmon's adapter: its pre-commit pipeline as alatyr data with
    its prose rendered into its pipeline document, and a commit path built on `write_gate` and
    `binding/adapters/git`. Tracked in akmon, not here. *Accept when*, in a test repository, a commit
    without a passing review, and a commit after the index or the head changed, are both refused, and a
-   reviewed commit goes through with the reviewed tree and parent; a hand-edited generated region is
-   the finding `region-stale`, and a deleted mandatory region is `region-missing`.
+   reviewed commit goes through with the reviewed tree and parent; a commit whose staged file is
+   broken while the working copy holds the fix is refused, because its tests ran on the staged tree;
+   a hand-edited generated region is the finding `region-stale`, and a deleted mandatory region is
+   `region-missing`.
 5. **Queries and reports.** `dangling`, `orphans`, `reach`, `path`, `neighbourhood`, `blocking`,
    `proposals`, `diff`; `report` text, JSON, card, dump, diff and the HTML explorer.
    *Accept when:*
@@ -1904,6 +1952,9 @@ first four reach the first real consumer (D-ALATYR-PLAN-ORDER).
 - Any model call.
 - Parsing a consumer's documents: extractors are the consumer's.
 - Writing a consumer's files, including the dump and generated regions: the consumer does it.
+- A security boundary inside the host's process (D-ALATYR-WRITE-DISPATCH). `write_gate` keeps an
+  honest host from writing on an unchecked or moved state; the host's own code chooses the gate and
+  the operations, and a host that runs a workflow writes in a stage through the workflow's `write`.
 - A consumer's business logic: it is built over the core, in the consumer
   (§ [Appendix: use cases](#appendix-use-cases-over-the-core)).
 
@@ -1990,10 +2041,11 @@ steps:
   the current head does. Binding to the new commit would never open the step, and binding to the head
   alone would let an unreviewed index through. The tests and checks run on the tree alone, so they
   bind to `tree`; the review reads a diff, so it binds to `change`, the head and the tree together.
-- **The write** (D-ALATYR-SNAPSHOT, D-ALATYR-WRITE-OP). akmon's runner calls `write_gate.gate` with
-  its pipeline, its providers and a `GitSource`, so the snapshot and `may_write` come from one call.
-  It then calls `write_gate.perform` with the same source and `binding.adapters.git.commit` as the
-  operation. The commit is made on exactly the verified parent and tree, and compare-and-swap refuses
+- **The write** (D-ALATYR-SNAPSHOT, D-ALATYR-WRITE-OP, D-ALATYR-WRITE-DISPATCH). akmon's runner
+  calls `write_gate.write` with its pipeline, its providers, a `GitSource` and
+  `binding.adapters.git.commit` registered under `git.commit`, so the snapshot, `may_write` and the
+  write come from one call. Its tests run in a directory `checkout_tree` filled with the staged tree
+  (D-ALATYR-INDEX-RUN). The commit is made on exactly the verified parent and tree, and compare-and-swap refuses
   it if the head moved; the returned `Written` carries the new commit. A `pre-commit` hook inside
   `git commit` can only call `binding.adapters.git.check_index`, a preliminary check with a window
   before git's own write. All of this is generic; only the pipeline file and the providers are
