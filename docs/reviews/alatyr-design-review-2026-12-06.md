@@ -10,6 +10,10 @@
 2. [Codex review (as is)](#2-codex-review-as-is): the original codex report, unedited apart from translation.
 3. [Codex review, round 2 (as is)](#3-codex-review-round-2-2026-12-08-as-is): the second codex run over the revised design, unedited apart from translation.
 4. [Codex review, round 3 (as is)](#4-codex-review-round-3-2026-12-25-as-is): the third codex run over the design after the round-2 decisions, unedited apart from translation.
+5. [Opus 5.5 review (as is)](#5-opus-55-review-2026-12-25-as-is): an independent run over `d26fadb`, unedited apart from heading levels.
+6. [Codex review, round 4 (as is)](#6-codex-review-round-4-2026-12-25-as-is): the fourth codex run, over `d26fadb`, unedited apart from heading levels and link targets.
+7. [Opus 5.6 review (as is)](#7-opus-56-review-2026-12-25-as-is): an independent run over `d26fadb`, unedited apart from heading levels.
+8. [Comparison of sections 4 to 7](#8-comparison-of-sections-4-to-7): which problem each review found, and what was checked by running it.
 
 ---
 
@@ -273,3 +277,959 @@ Third codex run over the revised design (after the D-ALATYR decisions of round 2
 3. **`report.card` promises both every support and only the first.** With two supports of different origin, the body of the Data model promises to show both, while D-CANONICAL-BYTES and the report table show only the first. Reconcile the description and add an example with mixed provenance. [D-CANONICAL-BYTES, line 150](../design/alatyr.md) · [Supports description, line 364](../design/alatyr.md) · [Card format, line 1477](../design/alatyr.md)
 
 4. **The `malformed marker` criterion admits two opposite expectations.** Plan requires an error for a malformed marker, but a similar line under D-FENCES is ordinary text. For a marker line with trailing excess, tests may require either refusal or successful processing. Name in the criterion the specific structural errors of recognised markers, and separately verify that a similar line is kept in the digest. [D-FENCES, line 154](../design/alatyr.md) · [Plan, line 1733](../design/alatyr.md)
+
+---
+
+## 5. Opus 5.5 review (2026-12-25, as is)
+
+Subject: commit `d26fadb`. Reviewer: a separate Claude session on `claude-opus-5-5`, without the earlier findings.
+
+**Scope:** I read the whole file (2092 lines) at HEAD. The working copy is identical to HEAD. I did not open `docs/reviews/` and changed nothing in the repository. Line numbers below are HEAD line numbers.
+
+---
+
+### Blocking
+
+#### 1. A downstream stage that is open again can write on a value its upstream never attested
+
+The "handed on" rule keeps an upstream stage `CLOSED` whatever the current snapshot is. A stage is `OPEN` when its upstream is `CLOSED`, so a stale downstream stage reopens and may write on any head.
+
+- § The `workflow` domain, l.1375–1376: "a stage is `CLOSED` when its attestation links and is either handed on or, when the stage has `binds`, its `after` value of that key equals the context's current value."
+- l.1343: "`OPEN` … every upstream stage is CLOSED, its own attestation does not hold".
+- l.1389–1390: "It refuses unless the stage is `OPEN`, then answers with the stage pipeline's `may_write`."
+- l.1381–1382: "A head moved outside the workflow makes the newest attestation stale, and only its stage runs again."
+
+**Scenario:**
+1. `develop` writes C1, `ci` attests C1, and `release` writes C2 (attestation before C1, after C2).
+2. Someone commits C3 outside the workflow.
+3. `ci` is still `CLOSED`, because `release`'s attestation links to it. `release` is `OPEN`, because C2 ≠ C3.
+4. `workflow.may_write(release, …)` at head C3 is allowed if the release pipeline's own checks pass at C3. Release tags or publishes C3, which CI never ran.
+
+After that, `release`'s new attestation (before C3) no longer links. So `ci` loses "handed on" and goes `OPEN`, and `release` becomes `BLOCKED`. The claim at l.1382 is therefore false, and the write has already gone out.
+
+**Fix:** For `may_write` and `attest`, require each upstream attestation's `after[binds]` to equal the context's current value of the stage's `binds`. "Handed on" may keep an upstream `CLOSED` for display, but must never open a downstream write.
+
+#### 2. A new run resets spent values and exhaustion, against "only a resume lifts it"
+
+Loop attempts are counted per run, while `INDEPENDENT` evidence counts across runs. So starting a new run lifts exhaustion and un-spends a failed value.
+
+- D-ALATYR-LOOP, l.118: "a new round needs a changed binding."
+- D-ALATYR-EXHAUST-HOLD, l.167: "While a loop is exhausted and not resumed, no step of its span is `CLOSED` at any binding value … Only a `resume` lifts it."
+- l.1056: "Failures in other runs or stages … spend nothing."
+- l.1084: "`INDEPENDENT` evidence counts across runs at the same binding value."
+- Plan l.1820: "failures in an earlier run spend nothing".
+
+**Scenario A (exhaustion bypassed):**
+1. In the A.1 pipeline, run r1 fails the review at V1 and at V2, so the loop is exhausted and a `Handoff` goes to the owner.
+2. The host starts run r2, for example on the next `git commit` invocation. Attempts drop to 0 and nothing is exhausted.
+3. A pass at V3 closes `review`, and `git.commit` is allowed with no `resume`.
+
+**Scenario B (spent value laundered):**
+1. In r1, the review records `fail` at V and then a later `pass` at V. V is spent, so the span is reopened.
+2. In r2 nothing has changed. V is not spent in r2, and the latest `INDEPENDENT` record at V is the `pass`, so `review` is `CLOSED` and the write is allowed on exactly the value that failed.
+
+If a host makes each commit attempt a run, the loop never exhausts at all.
+
+**Fix:** Pick one rule and state it in both places:
+- either count attempts and resumes across runs (filtering only by stage), or
+- state that a run is the unit an exhaustion holds for, and rewrite EXHAUST-HOLD and D-ALATYR-LOOP to say a new run starts fresh.
+
+Either way, pin in the A.1 host what a run is.
+
+---
+
+### Major
+
+#### 3. A root stage can never write again once it is `CLOSED`, so a fix after a CI failure needs an ungated write
+
+- l.140: "the stage must be `OPEN`".
+- l.1375–1376: a stage is `CLOSED` when its `after` value "equals the context's current value".
+
+**Scenario:**
+1. `develop` writes C1 and attests, so `develop` is `CLOSED` (head = C1).
+2. CI fails on C1, so `ci` is `OPEN` with no attestation. The developer stages a fix.
+3. `workflow.may_write(develop, git.commit)` refuses, because `develop` is not `OPEN`.
+4. The only way to reopen `develop` is to move the head outside the workflow, which is exactly the ungated write the workflow exists to prevent.
+
+**Fix:** Define how a stage re-enters `OPEN` for a new round: for example, while a downstream stage has no linking attestation, or through an explicit stage-level loop or resume. Add an acceptance line for "fix after a CI failure".
+
+#### 4. A root stage without `binds` that does not write deadlocks a downstream stage that writes
+
+- l.1376: "or, when the stage has `binds`, its `after` value of that key equals the context's current value."
+- l.1402–1403: the compile errors refuse only "a stage with predecessors and no `binds`, a root stage whose pipeline writes and has no `binds`."
+
+**Scenario:**
+1. Root `plan` has no action step and no `binds`. Stage `ship` has `after: [plan]`, `binds: commit`, and a write.
+2. `plan` attests. It links, but it is `CLOSED` only if it is handed on.
+3. `ship` is `BLOCKED` until `plan` is `CLOSED`, so `workflow.may_write(ship, …)` refuses.
+4. `ship` can only be attested after its write, so `plan` is never handed on. The workflow deadlocks.
+
+**Fix:** Either require `binds` on every stage, or make a root stage without `binds` `CLOSED` once its attestation matches.
+
+#### 5. The provider contract lets a host filter records, which silently breaks loop counting; the resume record is underspecified
+
+- l.756–757: `def read(self, name: str, context: Context) -> tuple[Evidence, ...]`. Nothing says the provider must return records at every binding value, and in every run and scope.
+- l.1053–1055: attempts are counted over every "binding value of the `on` requirement's kind at which a matching record has an outcome other than `on`'s `outcome`".
+- l.1069–1073: the `resume` record has no stated binding, and its provider is one "the host's provider for `loop:<step id>`".
+- l.770–771: "If a requirement names evidence with no provider, the call raises `ProviderMissing`." A resume is not a requirement.
+
+**Scenario A:** A host provider returns only records at `context.bindings` (a natural optimisation, since the context is passed in). Earlier failing values vanish, so attempts never exceed 1 and the loop never exhausts.
+
+**Scenario B:** No provider for `loop:review`. One twin raises `ProviderMissing`, and the other counts zero resumes.
+
+**Fix:**
+- State that `read` returns every record of the name, unfiltered by binding or scope.
+- Define the resume record's binding (ignored, or any value).
+- State whether a missing `loop:<id>` provider raises or means zero resumes.
+
+#### 6. A context that lacks a bound kind is undefined, and no error covers it
+
+- l.782–783: a record must be "bound to its binding kind at the context's current value of that kind".
+- l.1475: `context(sources, *, scope)`: "one snapshot from every source". It holds only the kinds the sources own.
+- `CallRefused` reasons, l.1772: "`scope-missing` … `stage-mismatch` … `stage-open` … `written-missing` … `stage-writes`". There is no binding-missing reason.
+- The same gap exists for a stage's `binds` key in the chain comparison (l.1373, l.1376).
+
+**Scenario:** The publish-flow requirement binds `content`, and the host passes a `GitSource` (which owns `commit`, `tree` and `change`) to `write_gate.write`. One twin raises a `KeyError` or `TypeError`, another reports `stale-binding`, and a third compares against `""`. The corpus expectations diverge.
+
+**Fix:** Add `CallRefused` reason `binding-missing`, naming the kind, raised when a requirement's `binds` (or a stage's `binds`) is absent from `context.bindings`.
+
+#### 7. The pipeline digest that attestations are matched on has no defined input
+
+- l.1239–1240: "SHA-256 over its compiled form in canonical JSON … so two declarations that compile to the same steps share a digest."
+- l.141: "A workflow counts an attestation only if its pipeline, digest, stage and issuer match."
+- l.1230: `pipeline: str  # the pipeline's id`, but the inline stage at l.1316–1323 has no `id`.
+
+Nothing defines:
+- the compiled form's fields (are `instructions`, `role`, fragment provenance and render data in it?);
+- the form of the expanded includes;
+- the digest's prefix (`d1:` as in l.823, or bare hex).
+
+**Scenario:** A JS runner attests stage `ci`, and the Python workflow computes a different digest for the same YAML. The attestation never matches and the stage stays `OPEN` forever. For an inline pipeline, the two twins invent different ids.
+
+**Fix:** Specify the compiled form as a canonical JSON schema with a corpus case giving a reference digest, and define the id of an inline pipeline (for example, the stage id).
+
+#### 8. The corpus has no defined JSON encoding for the values it compares
+
+- l.161 and l.1759: "`expect` is `{"value": …}` in canonical JSON". No mapping from the dataclasses and enums to JSON is given.
+- l.377: the edge key is "the canonical JSON array `[relation, source, target, condition, valid_from, valid_to]`", but the encoding of `condition` (objects or arrays, `op` spelling) is open.
+- l.1586: the dump is "jsonl, keys and records sorted", with no record shape and no sort key.
+- `Judgement` (l.760), `Pipeline`, `Workflow`, `Diff`, `Region` and `Attestation` fixtures are never defined.
+- l.1754–1755: "evidence, stamps and expectations are JSON", but no JSON form of `Evidence` is defined (is `binding` nested or flat?).
+
+**Scenario:** Python emits `Origin` as `3` and JS as `"source"`, or `condition` as `[["goal","in",["exam"]]]` versus `[{"key":…}]`. The byte-identical dump and edge keys differ, and every corpus case fails.
+
+**Fix:** Add one "JSON form" table: each type, its fields, its enum encoding, and the dump's record kinds and sort key. This is the single owner the corpus reads.
+
+#### 9. When several faults apply, which one is reported is undefined, but the corpus compares fields
+
+- l.853: "Each of the following raises `RegionError` with its code, line and id". There is no precedence between an unpaired marker, a nested one, a repeated id, `not-allowed` and `region-body`.
+- l.1479: `guarded` "raises Moved if any kind differs". `Moved` has one `kind`.
+- l.1201: `missing: tuple[Missing, ...]`, in no stated order.
+- l.154: "Findings sort by severity, code, …". It does not say whether severity sorts by rank (error < warning < info) or by its string value ("error" < "info" < "warning").
+
+**Scenario:** A document has `region-not-allowed` at line 10 and `region-unpaired` at line 50. Python reports line 10 from a single scan, while JS validates pairing first and reports line 50. The `{"error": {...}}` expectation fails in one twin.
+
+**Fix:**
+- Report the fault on the earliest line, with a fixed code order within a line.
+- `Moved` names the first differing kind in code-point order.
+- `missing` comes in pipeline order, then requirement order.
+- Severity sorts by rank.
+
+#### 10. The typed-error table is not the single owner it claims to be
+
+l.1761–1762 says: "This table is their single owner … a section that raises one names it". Errors are raised elsewhere with no entry:
+- l.826–827: `digest` raises `ValueError`, and no error is given for invalid UTF-8 in a text part.
+- l.1476: in `context`, "a binding kind two sources own is an error".
+- l.1483–1484: `guarded` "raises before writing" for a kind no source owns.
+- l.592: a `View.trust` below `COMPUTED` "is refused".
+- l.659–661: `order`/`path`/`blocking` refuse `ALL`, and l.676 says `order` refuses a graph with too many branches. `CycleError` has only a `cycle` field.
+- l.1441–1442: "A revision the tuple does not hold is an error".
+- `check` on an unknown step, and `pairs()` refusing a non-string.
+- l.147: the per-node stamp `seq` conflict raises `EvidenceConflict`, whose fields are `name, seq` (a stamp has no name), while the table lists `node_state` as raising only `DigestMissing`.
+- `attest` on an action step without `writes` (l.1278) has no `CallRefused` reason. `stage-writes` covers only "several action steps".
+
+**Scenario:** The corpus cannot state `{"error": {"type": …}}` for any of these, and the twins pick different types (`ValueError` vs `RangeError`).
+
+**Fix:** Add a row for each, with a type and fields, or a reason under an existing type.
+
+#### 11. The values that form a branch differ between two sentences, which moves the 256-branch limit
+
+- l.157: "A key's branch values are each value its clauses name".
+- l.664: "every value the relation's clauses name".
+- l.674: "branches are enumerated only inside each cyclic component, and only over the keys its edges use."
+
+**Scenario:** Across the whole relation, key `goal` names 9 values, but a cyclic component's edges name only `goal in [exam]`.
+- Taking values relation-wide gives 10 branch values per key, so four such keys give 10⁴ branches: `too-many-branches`, and the gate fails.
+- Taking values per component gives 2⁴ = 16 branches, and the graph passes.
+
+**Fix:** State that a key's values are those named by the component's edges.
+
+#### 12. The Unicode version comes from the interpreter, so "the corpus pins it" cannot hold across the supported Pythons
+
+- l.156: "The corpus pins the Unicode version".
+- l.571–572: "Python and JS must normalise and classify by the same version; a mismatch is a known risk the corpus detects."
+- l.1750–1751: "a case one of them fails is a defect, never a documented difference."
+- l.1743: the floor is 3.11.
+
+`unicodedata` is Unicode 14.0 on 3.11, 15.0 on 3.12 and 15.1 on 3.13, and the standard library cannot select a version.
+
+**Scenario:** A letter assigned in 15.0 is `Cn` on 3.11 (so a word boundary) and `Lo` on 3.12. `names_in` finds a mention on one interpreter and not on the other. NFC reordering around a newly assigned combining mark also changes `d1` digests.
+
+**Fix:** Either pin a CPython minor version for conformance, or restrict the corpus and the guarantees to characters assigned in the pinned version. Then document that results outside that repertoire may differ by interpreter.
+
+#### 13. The `yamlsub` comment rule, as written, removes Markdown headings from block scalars
+
+- l.1632: "`#` starts a comment at the start of a line or after whitespace, outside quotes."
+- l.1646: "Every file in the subset is valid YAML, so an editor and a full YAML parser read its structure the same way."
+- l.991: `instructions` is Markdown.
+
+**Scenario:** `instructions: |` followed by a line `## Steps`. A loader built to l.1632 drops that line as a comment, while YAML keeps it as content. The rendered prose loses its headings, and the dev-only full-parser comparison fails.
+
+**Fix:** Write "outside quotes and block scalars".
+
+#### 14. `emit` can write text that `parse` refuses or reads differently, and its quoting rule is unspecified
+
+- l.1719–1721: "`|` for a multi-line string that ends with one line break … quotes only where a plain scalar would not read back as the same string."
+- l.1627: explicit indentation indicators are refused.
+- l.1723: "`parse(emit(v)).value == v` holds for every value in the corpus".
+
+**Scenario:** `v = "    code\nnext\n"`, a Markdown indented code block on the first line. `emit` writes it as `|`, YAML detects the indentation from the first line, and `next` falls outside the scalar, which is a parse error. Writing it as `|2` would need an indicator the subset refuses.
+
+A string holding `\r` or another C0 control in a `|` block also changes value. With the comment rule of finding 13, a line starting with `#` is lost. "Would not read back" has no grammar, so the two twins' "canonical" text differs byte for byte.
+
+**Fix:** Use `|` only when the first non-empty line has no leading space and the string has no C0 control other than `\n` and `\t`; otherwise use double quotes. Give the exact plain-scalar grammar and the quoting decision as a rule.
+
+#### 15. `regions` and `replace` never define what a line is
+
+- l.1599–1600: `regions(text, …)` and `replace(text, …)` work "with the fence and marker rules of § Digest". Only `digest` normalises line breaks (l.828), and only `yamlsub` defines line breaks (l.1726).
+- The rules say a marker is "a whole line … and nothing else" (l.850–851).
+
+**Scenario A:** A CRLF document. Each marker line ends in `\r`, so `regions` finds no region and the host reports `region-missing`, while `digest` (after normalising) removes the region.
+
+**Scenario B:** A document containing U+2028. Python's `str.splitlines()` splits there and JS's `split("\n")` does not, so the `line` in `RegionError` differs between the twins.
+
+**Fix:**
+- State that `regions` and `replace` split on `\n` only, after the same CRLF/CR→LF normalisation as `digest`.
+- State that lines count from 1.
+- State whether `replace` keeps the original line breaks.
+
+#### 16. The `versioning` calls take no view, contrary to D-ALATYR-VIEW-ALL, and leak hidden editions
+
+- l.150: "Every call that reads a graph takes a `view`".
+- l.1432–1436: `history(graph, node, scheme)`, `current(graph, node, scheme, *, as_of)` and `as_of(graph, scheme, revision)` take no view.
+
+**Scenario:** An edition in scope `internal` supersedes a public one. `history(graph, public_id, scheme)` returns the internal edition's id to an MCP client whose view serves only the public scope.
+
+**Fix:** Add `view` to all three calls (applied before traversal, as elsewhere), or require `served(graph, view)` as their input and say so in D-ALATYR-VIEW-ALL.
+
+#### 17. Registry resolution is undefined when an entity has no declared node, and ambiguity is checked on the wrong form
+
+- l.126: "Build resolves an edge end that is not a node id by an **exact** alias match."
+- l.534: "the id itself included implicitly".
+- l.552: "one alias of two entities — is a registry error at load".
+- l.549: aliases match "after NFC normalisation".
+- l.1766: `CompileError` is raised by "loading a `Registry`", but no loader exists. `Registry` is a bare dataclass (l.537).
+
+**Scenario A:** Entity `D7` (kind `decision`) has no `Node` declared. An edge citing alias "Decision 7" resolves to `D7`. Is that end known (kind from `Entity.kind`) or a gap? Twins and implementers will differ, and so will the kind check.
+
+**Scenario B:** Aliases `é` (U+00E9) and `é` (`e` + U+0301) on two entities are distinct at load but equal at match, so "a tie cannot occur" (l.570) is false.
+
+**Fix:**
+- State that an entity id must be a declared node (otherwise the end is a gap), and that the node's kind wins.
+- Check ambiguity on NFC forms, including the implicit id aliases.
+- Name where the check runs (`build`, or a `registry.load`).
+
+#### 18. No call builds a stamp's basis, so every consumer re-implements `node_state`'s rule
+
+- l.887: `basis: tuple[BasisEntry, ...]`.
+- l.917: "The basis is every edge the view serves over the stamp's `over`, unresolved edges included."
+- l.907–910 offer only `node_state`, `stamp_value` and `load_stamp`. A `Stamp` records no view.
+
+**Scenario A:** A consumer builds the basis under `View(trust=INFERRED)` and later asks `node_state` with the default view. The `INFERRED` neighbours drop out, and the node is falsely `basis-changed`.
+
+**Scenario B:** Two served edges `r(a,b)` with different `valid_*` periods give two entries with one `(relation, direction, node)` key. The "map" at l.927 is then ill-defined.
+
+**Fix:** Add `basis(graph, node, over, *, nodes, view) -> tuple[BasisEntry, ...]` and use it in `node_state`. Collapse entries by key (they share one node digest), and record or require the view.
+
+#### 19. The action step stays `OPEN` after a write that leaves its bindings as they were, so an unattended runner repeats the write
+
+- Plan l.1828: "an action step whose predecessors are `CLOSED` … stays `OPEN` after its write".
+- l.1248: "`next_steps` returns a `Ready` for every `OPEN` step".
+- l.1251–1252: "An unattended runner picks the next step itself from `next_steps` … and re-asks alatyr after each step".
+
+**Scenario:** In publish-flow (l.970–975), publishing does not change `content`. After `publish`, `next_steps` still returns `Ready(publish)` and `may_write(publish)` is still allowed, so the runner publishes again on every iteration. Git avoids this only because the commit moves `change`.
+
+**Fix:** This does not reopen D-ALATYR-ACTION-OPEN. State the runner's stop condition, for example the host's `Written` record, or let `next_steps` take the writes already done. Add an example or acceptance line for a write that leaves its bound value unchanged.
+
+---
+
+### Minor
+
+#### 20. Two contradictory date grammars, and no stated point of normalisation
+
+- l.381–382: "A date is written as `YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ssZ`".
+- l.709: "an offset `±HH:MM` converts to UTC".
+
+"Normalise at load" (l.707) leaves `Node` and `Edge` values built in code unnormalised. Python 3.11's `fromisoformat` accepts forms that JS `Date.parse` does not (week dates, the basic format), and vice versa.
+
+**Scenario:** `2026-01-01T01:00:00+01:00` is refused by one implementer and becomes `2026-01-01T00:00:00Z` for the other.
+
+**Fix:** Give one regex for the accepted forms, and say that `build` and `View` normalise them (or raise).
+
+#### 21. Plan gaps, including one dependency on a later phase
+
+- Phase 3, l.1869–1870: "an indented marker line is text and stays in the digest". `digest` arrives only in phase 6 (l.1902).
+- None of the following has an acceptance line in any phase:
+  - the build rejections `node-conflict`, `edge-conflict`, `no-known-end` and `proposed-unknown-node`;
+  - an `INFERRED` support with no quote, and an origin the relation refuses;
+  - `valid_from ≥ valid_to`;
+  - `CycleError` from `order` (phase 1 ships `order` and `cycles`, l.1791);
+  - `ProviderMissing`;
+  - the per-node stamp `seq`;
+  - a gap entering the basis with an empty digest (l.918);
+  - "two declarations that compile to the same steps share a digest" (l.1240).
+
+**Fix:** Move the digest clause to phase 6, and add these lines to phases 1, 6 and 7.
+
+#### 22. "Agrees with CommonMark on every line it recognises" is false for an indented closing fence
+
+- l.843–845: the fence "closes on a line that starts with the same character … the scanner agrees with CommonMark on every line it recognises".
+
+**Scenario:** A fence opens at column 1, and its closing fence is indented 2 spaces. CommonMark closes it, while the scanner keeps it open to the end of the document. Every later marker is text, and `regions` reports `region-missing` for a region a reader sees rendered.
+
+**Fix:** Add this case to the "Not supported" sentence, or accept closings indented up to 3 spaces.
+
+#### 23. `digest` applies the Markdown region and fence rules to every text part
+
+- l.828–830: "A text part … Each generated region whose id is in `allowed` is replaced". `Part` has only a `text` flag (l.821).
+
+**Scenario:** A Python test fixture holding an unpaired marker line, digested as review material, raises `RegionError` instead of producing a digest.
+
+**Fix:** Add a `markdown: bool` (or a region flag) to `Part`, so the region rules apply only where asked.
+
+#### 24. The HTML explorer embeds canonical JSON in an inline script, and canonical JSON does not escape `<`
+
+- l.1588: "the graph as embedded JSON and inline script".
+- l.703–704: "every other character is written as itself".
+
+**Scenario:** A node label `</script><script>…` taken from a document ends the script block and runs code when the explorer is opened.
+
+**Fix:** In the explorer only, escape `<`, `>` and `&` as `\u003c` and so on, or embed the JSON in a non-executed `<script type="application/json">` with `</` escaped.
+
+#### 25. Signature and type mismatches
+
+- `commit(repo, expected, message)` (l.1499) is not `Callable[[Pairs], T]` (l.1534), yet A.1 registers `binding.adapters.git.commit` "under `git.commit`" (l.2045–2046). It needs a closure, which should be stated.
+- l.302–303 says "every one is hashable", but `Written[T].result: T` (l.1473) and `Field.default: object` (l.1698) may hold a list or dict.
+- `SubsetError` has `source` (l.1701), but the table lists only `line, column, construct` (l.1767).
+- The workflow `Missing` reuses `step`/`kind` with no stated values (l.1350).
+- `GitSource` on an unborn `HEAD` (the first commit) is undefined (l.1495).
+
+#### 26. A YAML example of the design is not valid YAML, yet every YAML example must be a corpus case
+
+- l.155: "Every YAML example of this design is a corpus case".
+- l.1734–1735 say the same.
+- The include example has `- id: prepare` followed by `    …` (l.1132–1133), and later `    …` again. This is an implicit key with no `:`, which is invalid YAML and not a pipeline. Multi-line plain scalars are not addressed by the subset at all (l.1619).
+
+**Fix:** Exempt elided examples explicitly, or complete them. State whether multi-line plain and quoted scalars are part of the subset.
+
+#### 27. `issuers` and `repeats` give conflicting rules for earlier-run records
+
+- D-ALATYR-OBSERVED-SCOPE, l.144: "A requirement may name `issuers`; then only records by them count, and an `INDEPENDENT` record of an earlier run counts at the same binding value."
+- l.1094–1096: a `repeats` name "is closed only by a record of the **current run**".
+- `Policy` (l.752–754) is per evidence kind, so it cannot express a per-name rule.
+
+**Scenario:** A `repeats` requirement with `issuers: [ci]` and an earlier run's `INDEPENDENT` CI pass. One reading counts it and the other refuses it.
+
+**Fix:** State that `repeats` takes precedence, and that the pipeline judges a `repeats` name with a per-requirement policy `(run[, stage])` for both kinds.
+
+---
+
+### What holds up
+
+- **Single-pipeline step evaluator.** The four states and their precedence are consistent: `CLOSED` excludes reopened and exhausted spans, `EXHAUSTED` comes ahead of `BLOCKED`, and an action step is never `CLOSED`. An action step cannot sit in a loop span, because it cannot be a predecessor. `may_write` allowed exactly when the action step is `OPEN` gates every check before it. Stale evidence upstream blocks downstream through `CLOSED`-only predecessors.
+- **Within one run, loop mechanics are sound.** That covers spent values (a retry at the same value spends no second round), reopening by value, exhaustion that holds at any value, and spans of parallel branches.
+- **Write path.** One snapshot plus `may_write` plus `guarded` in a single `write_gate.write` call, operations keyed by write name, re-reading the whole snapshot, and git's `commit-tree` with `update-ref` compare-and-swap together give a real guarantee for the commit. `checkout_tree` correctly closes the gap between unstaged edits and the tests.
+- **Evidence matching.** The reason precedence for `judge` is a deterministic sequential filter, the latest record by `seq` decides, and `EvidenceConflict` on a duplicate `seq` is well defined.
+- **Views.** Filtering before traversal, with the gap-visibility order (the edge first, then the gap), prevents leaks for every listed query. Finding 16 is the exception.
+- **Determinism.** BFS with neighbours expanded in `(relation, node)` order does yield the lexicographically smallest shortest path. Kahn's algorithm with the smallest ready id, the canonical-cycle definition and the support sort key are complete. The canonical JSON rules are precise, though `json.dumps` and `JSON.stringify` both need a custom string escaper to meet them.
+- **The `d1` digest framing** (T/B tag, length-prefixed path and body, sorted paths) is unambiguous.
+- **Stdlib-only implementability.** The import-isolation design (an allowlist plus a check for forbidden builtins via `ast`, and a fresh-interpreter import test for `yamlsub`) is implementable and catches the aliased I/O cases the plan lists. Nothing in the design needs a non-stdlib module.
+- **Plan order.** Phases 1 to 4 reach the first host's commit gate without depending on later phases, apart from the digest clause in finding 21.
+
+---
+
+## 6. Codex review, round 4 (2026-12-25, as is)
+
+Subject: commit `d26fadb`. Reviewer: codex-cli 0.179.0 on `gpt-6.2-sol`, `--sandbox read-only`, without the earlier findings.
+
+I read all 2,092 lines of [docs/design/alatyr.md](../design/alatyr.md) and checked the manifest, source, and tests at that revision. I ran both scaffold tests directly on Python 3.11 and 3.14, and used Python, Node, PyYAML, and MarkdownIt for the probes below. The approval mechanism rejected the scratch Git command, so the Git findings cite behavior checked in the installed Git 2.53.0 manuals. The repository remained unchanged.
+
+### Blocking
+
+#### 1. **One downstream branch can open a sibling’s write at a snapshot that never passed their shared predecessor.**
+
+Lines 1374–1376 say “an attestation is *handed on* when a downstream stage's attestation links to it” and make that sufficient for a linked stage to be `CLOSED`. Lines 1389–1390 say a write “refuses unless the stage is `OPEN`, then answers with the stage pipeline's `may_write`.”
+
+**Failure.** `Build` attests commit `C1`. Its child `Publish` consumes `C1`, writes `C2`, and attests `C1 → C2`. A second child, `Deploy`, has yet to run. At `C2`, `Build` is `CLOSED` because `Publish` consumed its attestation. `Deploy` therefore opens and can write on `C2` if its local checks pass, even though its declared upstream handed it only `C1`. That same write cannot produce a linking `Deploy` attestation because its `before` is `C2`.
+
+**Fix.** Check hand-off eligibility per incoming edge when opening a stage or allowing its write. An attestation used to close a completed branch must not authorize a sibling on a different binding.
+
+#### 2. **The promised retry of a stale workflow tip cannot complete the hand-off.**
+
+Lines 1371–1373 require that a stage’s “`before` value of the stage's `binds` equals the `after` value of that key in each upstream” attestation. Lines 1381–1382 say “A head moved outside the workflow makes the newest attestation stale, and only its stage runs again.” Phase 7 repeats that outcome at lines 1927–1929.
+
+**Failure.** In the document’s example, `ci` attests `C1` and `release` writes `C2`. An external update moves the head to `C3`. The retained `release` attestation keeps `ci` handed on, so `release` can run again. A new `release` attestation starts at `C3`, however, and cannot link to `ci` at `C1`. Selecting the newest matching record now breaks the chain.
+
+**Fix.** Define which upstream stages must re-attest after an external move and block the tip until that happens. If the intended behavior is to retry only the tip, specify an explicit reauthorization of the new starting binding and add it to the example and acceptance case.
+
+#### 3. **A permitted read-only root stage can remain open after a valid attestation.**
+
+Lines 1402–1404 require `binds` for “a stage with predecessors” and for “a root stage whose pipeline writes.” Lines 1375–1376 make closure depend on being “either handed on or, when the stage has `binds`, its `after` value of that key equals the context's current value.”
+
+**Failure.** A one-stage workflow contains a read-only root with no `binds`. Its checks pass and `attest` succeeds, but the stage has neither a downstream consumer nor a binding to compare, so it remains `OPEN`. With a child, the root can remain open and block the child until a child attestation already exists.
+
+**Fix.** Specify how an unbound root closes and what makes that closure stale. If every independently closable stage needs a freshness key, require `binds` at compile time. Also require a declared key to be present in both maps before comparing its values.
+
+#### 4. **`attest` accepts a write receipt from a different stage or pipeline.**
+
+Lines 1272–1274 say `attest` evaluates the stage on “the snapshot the stage's writes were decided on.” Lines 1279–1281 require “every step with `closes_by`” to be closed and accept a `Written` “of one of its writes whose `before` equals `context.bindings`.” The `Written` fields at lines 1469–1473 are `write`, `before`, `after`, and `result`.
+
+**Failure.** Two stages both declare `publish` and start at binding `X`. The runner accidentally passes the first stage’s receipt into `attest` for the second. The second stage’s evidence now passes, and the name and `before` match. The second stage can close even though its gated write never ran. Re-evaluating the second pipeline does not establish which decision authorized the receipt.
+
+**Fix.** Carry the gate’s pipeline digest, workflow and stage identity, and decision scope in the receipt. Require them to match in `attest`, and specify how evidence recorded after the write affects attestation.
+
+#### 5. **The post-write source read can attest to a commit made by someone else.**
+
+Lines 1479–1480 specify that `guarded` runs “`operation(expected)` and reads the sources again for `after`.” Lines 1283–1285 say the next stage binds to “what the write produced,” and line 1857 requires that “`Written.after` names it.”
+
+**Failure.** The operation commits `C1` from `C0`. Another writer advances the head to `C2` before the post-write read. The receipt contains `result=C1` and `after.commit=C2`, and `attest` can hand off `C2` as the first operation’s result. I reproduced this interleaving with a Python fake source and operation. It occurs after a successful conditional write.
+
+**Fix.** Have the operation return the authoritative values it produced for the bindings it changes. Keep later source observations separate, and define how the runner handles a successful write followed by a failed or conflicting read.
+
+#### 6. **Resume records can bank rounds before the loop exhausts.**
+
+Line 1062 defines exhaustion as attempts reaching “`rounds` × (1 + its resumes).” Lines 1069–1073 say “Only the `on_exhausted` party resumes an exhausted loop” and that “each such record grants another” allocation of rounds. Line 734 gives `seq` as the recording order “for this name.”
+
+**Failure.** With `rounds=1`, an authorized party records `resume` before the first failure, or records two distinct resumes for the same exhaustion. The formula grants rounds for every record, so the required hand-off can be skipped. The failure and resume records have different names, so their sequence numbers cannot establish which exhaustion preceded which resume.
+
+**Fix.** Give each exhaustion a stable identifier and accept at most one authorized resume for that exhaustion. Test early, duplicate, and late resumes against the same spent-value history.
+
+#### 7. **The traceability gate hides the dangling prose citations it must report.**
+
+Phase 8 requires “a dangling citation in its specifications” to be “a finding of its check command, named with its location” (lines 1939–1940). The appendix says “Citations in prose are `INFERRED`” and “every other finding reads at the default `SOURCE`” after making an exception for `orphans` (lines 2084–2086). The view serves an edge only when “its origin is at least `trust`” (line 605).
+
+**Failure.** A specification cites a nonexistent decision in prose. The extractor emits an `INFERRED` `cites` edge and the build creates a gap. `dangling` at `SOURCE` filters out both. The command misses the exact citation Phase 8 asks it to report.
+
+**Fix.** Give the host’s citation check an `INFERRED` view and keep the intended thresholds for unrelated findings. Make the acceptance fixture a prose citation so it exercises the origin filter.
+
+#### 8. **A valid CommonMark fence can make the scanner miss a region later in the document.**
+
+Lines 839–845 recognize fences “at column 1 only,” say the scanner “agrees with CommonMark on every line it recognises,” and identify the unsupported case of “a column-1 marker inside a top-level fence indented 1 to 3 spaces.” Lines 847–848 say an unclosed fence runs to the end and hides markers.
+
+**Failure.** Open a fence with two spaces before three backticks, put `sample` inside, close it with three backticks at column 1, then place an allowed region at column 1. I parsed this with `MarkdownIt("commonmark")`, which reports one closed fence followed by the two marker comments. The specified scanner ignores the opening fence, reads the closer as a new opener, and reports the **later** required region missing. There is no marker inside the indented fence.
+
+**Fix.** Recognize CommonMark’s permitted indentation for top-level fence delimiters while keeping markers at column 1, or explicitly detect and reject document structures that make the narrower scanner misread a later region. Add this closer case to Phase 3.
+
+#### 9. **One mandatory YAML example cannot be parsed as YAML.**
+
+Lines 1733–1736 say “Every YAML example in this design is one of its cases, read by both loaders.” The `steps` example at lines 1130–1147 contains standalone `…` lines at 1133 and 1146.
+
+**Failure.** I extracted and ran `yaml.compose` on all the fenced YAML examples. The include example fails on the first `…`, where the parser expects a mapping key followed by `:`. A subset reader that accepts the snippet as written would violate the rule that “Every file in the subset is valid YAML” (line 1646).
+
+**Fix.** Replace the placeholders with complete fields and make the example load successfully, or label it as pseudocode and give the corpus a complete YAML fixture.
+
+### Major
+
+#### 10. **Workflow stage identity is only local, but its evidence and attestations can be shared.**
+
+Lines 1232–1233 define an attestation’s `stage` and scope as “run, session and stage.” Lines 1364–1367 match attestations by pipeline, digest, stage ID, and issuer. Lines 1397–1399 set the stage pipeline’s scope to the stage ID.
+
+**Failure.** Two workflows invoke the same pipeline in a stage named `review`, with the same run, session, issuer, and binding. A shared store can return the first workflow’s attestation to the second, and every documented match field agrees. The same collision can let an observation from the first stage satisfy the second stage’s `OBSERVED` requirement. The stored attestation’s run is also unused by the matching rule.
+
+**Fix.** Namespace stage identity by workflow in provider lookups, observation scopes, and attestation matching. Specify explicitly when attestations may be reused across runs within that namespace.
+
+#### 11. **A loop can promise a ready restart while its entry step is blocked.**
+
+Lines 1058–1061 say a spent value reopens the span and “`next_steps` offers `back_to` again.” Line 1018 assigns `BLOCKED` when “a predecessor is not `CLOSED`,” and line 1248 returns `Ready` only for `OPEN` steps.
+
+**Failure.** `Setup → Prepare → Review` loops from `Review` to `Prepare`. Review fails, then `Setup` loses its binding evidence. `Prepare` is in the reopened span but its predecessor is now open. The loop prose offers `Prepare`, while the evaluator correctly offers `Setup`.
+
+**Fix.** State that reopening invalidates closure and that `back_to` becomes ready once its external predecessors are closed. Add a loop fixture with a stale predecessor outside the span.
+
+#### 12. **Distinct include remappings can still leave two instances sharing evidence.**
+
+Lines 1156–1160 say that “one instance's record never closes the other” and also that “The same check of the same value is legitimately shared.” Lines 1161–1163 reject instances only when they have “the same remapping.”
+
+**Failure.** A fragment checks `lint` on `content` and `config-ok` on `config`. The front and back instances remap `content` to different keys and both leave `config` unchanged. The declarations compile, and one `config-ok` record closes both corresponding requirements. Comparing raw maps has a second ambiguity when an omitted mapping and an explicit identity mapping produce the same effective bindings.
+
+**Fix.** Define duplicate detection over effective mappings and specify whether partial overlap is intentional sharing or an error. Test partial overlap and explicit identity maps.
+
+#### 13. **The write adapters accept one-shot iterables but require repeated reads from them.**
+
+Lines 1533–1538 accept `sources: Iterable[Source]`, take a snapshot, then pass `sources` to `binding.guarded`. Lines 1477–1480 require guarded reads before and after the operation. The workflow adapter takes the same input at lines 1569–1573.
+
+**Failure.** Supply `iter([source])`. `context` consumes it, and an implementation following the written call sequence passes an exhausted iterator to `guarded`. A valid write is refused for a missing owner. A direct `guarded` call can similarly lose its post-write sources. I checked the exhaustion behavior with Python’s list iterator.
+
+**Fix.** Materialize sources once at each public boundary that needs multiple passes, or require a reusable collection in the signatures. Include a one-shot iterator in the fake-source cases if `Iterable` stays public.
+
+#### 14. **The Git compare-and-swap checks the commit ID but can update a different branch.**
+
+Lines 1494–1496 derive bindings from `git rev-parse HEAD` and `git write-tree`. Lines 1500–1501 prescribe `git update-ref HEAD <new> <expected commit>`, “which fails if HEAD moved.” Phase 2 repeats that claim at line 1856.
+
+**Failure.** Branches `main` and `other` both point at `C0`. The runner verifies a write on `main`, and the repository switches to `other` at the same commit before the update. The commit and tree bindings can all remain equal. The installed `git-update-ref(1)` documents that this form dereferences the symbolic ref and compares its object ID. The update can therefore advance `other`.
+
+**Fix.** If the write targets the branch selected when the gate ran, capture that identity and include it in the conditional ref update. If the guarantee is only about the parent and tree, narrow the “HEAD moved” claim and test same-commit branch switches explicitly.
+
+#### 15. **A temporary index does not establish that the Git test checkout represents only the staged tree.**
+
+Lines 1503–1505 prescribe an empty destination, a temporary index, `git read-tree`, and `git checkout-index --prefix`. Lines 1512–1515 say a passing check describes the staged tree, and lines 1876–1877 require refusal when the staged file is broken but the working copy holds a fix.
+
+**Failure.** Git checkout can run a configured smudge filter that transforms the staged blob before the test reads it. A filter may consult the working copy or external files, so broken staged bytes can test green after transformation. I checked the installed `gitattributes(5)` documentation for checkout filters and `git-check-attr(1)` for the distinction between index-only and working-tree attribute lookup.
+
+**Fix.** Define whether the checked object is raw tree content or a specified checkout of it. For checkout semantics, define which attributes, configuration, and filters may affect materialization, and test that unstaged inputs cannot supply the fix.
+
+#### 16. **Graph view defaults and coverage differ across the decision, signatures, and Plan.**
+
+Line 150 says “The default `View()` serves public scopes at `SOURCE`.” The query table has `order(graph, relation, *, view)` (line 622), and the versioning signatures at lines 1432–1436 omit `view`. Phase 5 requires that “a call without a view serves only the public scope at `SOURCE`” (lines 1893–1895).
+
+**Failure.** `order(graph, "requires")` is required to produce a public answer by Phase 5, but raises a missing-argument error under the displayed signature. With a public old edition and a private new edition, a caller following the displayed `history` signature has no way to request a public-only history.
+
+**Fix.** Put the intended defaults in the signatures and define how versioning and `node_state` handle a subject hidden by the view. Include direct calls for omitted views and hidden subjects.
+
+#### 17. **An over-budget conditional component has no agreed `order` result or typed error.**
+
+Lines 674–677 make a component with more than 256 branches “unproven” and say “`order` over that relation refuses with it.” Line 681 says a cycle that exists only in another branch “blocks nothing.” The query table and typed-error table specify `CycleError` with a canonical `cycle` (lines 622 and 1770).
+
+**Failure.** Two nodes form a cycle in the union of branches, but the two opposite edges require contradictory values of one key. Add enough other conditions for the component to exceed 256 branches. At a concrete `when`, Kahn’s algorithm can return an order, while the global branch rule says to refuse. An implementation following the refusal rule has no actual cycle to put in `CycleError.cycle`.
+
+**Fix.** Specify whether concrete-view `order` requires a global acyclicity proof. Give any unproven-component refusal a typed representation separate from a real cycle, and test both cases.
+
+#### 18. **The date grammar disagrees on offsets and leaves calendar and range errors open.**
+
+Lines 381–383 specify `YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ssZ` and comparison after normalization. Lines 707–710 also allow an offset “`±HH:MM`” and require UTC conversion before comparison.
+
+**Failure.** The first grammar rejects `2026-01-01T00:00:00+05:30`, while the second yields `2025-12-31T18:30:00Z`. I checked `datetime.fromisoformat` and Node’s `Date`: Python refused `2026-02-29` and `24:00:00`, while Node normalized them into the next month or day. Python’s UTC conversion overflowed for `0001-01-01T00:00:00+01:00`, while Node produced a year-zero timestamp.
+
+**Fix.** Give one lexical grammar and explicit Gregorian, clock, offset, and normalized year limits. Define refusal behavior for declarations and `View.at`, and add positive offset and boundary cases.
+
+#### 19. **The YAML block-scalar emitter rule cannot preserve some ordinary strings.**
+
+Line 1627 refuses “explicit indentation indicators.” Lines 1717–1721 prescribe two-space indentation and “`|-` for one that ends with none.” Line 1723 requires round-tripping corpus values.
+
+**Failure.** Emit the value `"  a\n  b"` as `|-` under a mapping key. With no explicit indentation indicator, YAML infers the indentation from the first content line and strips the two spaces that belong to both lines. I checked that `yaml.BaseLoader` reads `x: |-\n    a\n    b\n` as `{"x": "a\nb"}`. With `"  a\nb"`, straightforward emission instead makes the second content line insufficiently indented, and the parser rejects it.
+
+**Fix.** Use a double-quoted fallback whenever the selected block form cannot round-trip, and define precisely when that fallback applies. Add cases with leading spaces, whitespace-only lines, and trailing newlines.
+
+#### 20. **The YAML comment rule can strip text from pipeline instructions.**
+
+Line 1632 says “`#` starts a comment at the start of a line or after whitespace, outside quotes.” Line 1618 includes `|`, `|-`, `>` and `>-`, and line 1583 says the renderer includes instructions “verbatim.”
+
+**Failure.** For `instructions: |\n  # Review\n  Use the label #check.\n`, a scanner applying the comment rule outside single and double quotes can erase the heading and part of the second line. In YAML block scalar content, both hashes are literal.
+
+**Fix.** Define comment recognition in terms of parser context and explicitly exclude block scalar content. Add a corpus example with a Markdown heading and an inline hash.
+
+#### 21. **The corpus defines canonical JSON spelling but leaves shared result and fixture shapes undecided.**
+
+Lines 1752–1760 give `{call, args, context: {bindings, scope}, expect}`, sequences of fake provider and source results, and `{"value": …}` in canonical JSON. Lines 374–377 put `condition` inside an edge-key array, and line 1239 hashes the pipeline’s “compiled form in canonical JSON.”
+
+**Failure.** One twin encodes a clause as `{"key":"goal","op":"in","values":["exam"]}`, the other as `["goal","in",["exam"]]`. Both serialize canonically, but they produce different edge keys and can produce different compiled digests for the same pipeline. The envelope also gives no wire representation for `bytes` from `report.dump`, or a reference syntax for using a parsed or compiled value from an earlier step.
+
+**Fix.** Publish a small set of canonical wire schemas for keys, compiled forms, results, errors, byte values, and ordered maps. Define input and step references and fake read consumption, then include a complete multi-step example with exact expected bytes.
+
+#### 22. **The typed-error table cannot encode all the conflicts required by the body.**
+
+Line 147 makes `seq` unique “per evidence name (per node for stamps)” and says different records with one sequence raise `EvidenceConflict`. Line 1773 defines that error with `name` and `seq`, raised by “reading evidence.” Lines 1700–1704 give `SubsetError` a `source` field, while line 1767 lists only `line`, `column`, and `construct`.
+
+**Failure.** `node_state` reads two stamps for node `spec` with the same `seq` and different digests. The decision requires a conflict, but the table gives no stamp subject field or raising call. For a YAML error, two implementations can also disagree on whether `source` participates in conformance.
+
+**Fix.** Add a stamp conflict row or explicitly define the stamp mapping onto `EvidenceConflict`, including raising calls. Align the `SubsetError` row with its class and distinguish public fields from any fields intentionally ignored by the harness.
+
+#### 23. **Pinning the corpus Unicode version does not make the supported runtimes use it.**
+
+Lines 565–572 use Unicode categories for word boundaries and require Python and JS to “normalise and classify by the same version.” Lines 1743–1751 set the Python floor and require an ES-module twin with byte-identical answers.
+
+**Failure.** I checked U+16EA0 with Python’s `unicodedata.category` and Node’s `\p{L}`. Python 3.11 uses Unicode 14.0 and Python 3.14 uses 16.0, both treating that character as unassigned. Node 24 uses Unicode 17.0 and treats it as a letter. For alias `cat` in `U+16EA0` immediately followed by `cat`, the Python boundary rule permits a mention and the JS rule rejects it.
+
+**Fix.** Define how the implementations obtain the same normalization and category data, such as shipping tables for the pinned version. Include a boundary case involving a character whose category differs between supported runtimes.
+
+#### 24. **Phases 1 and 3 require behavior that the Plan assigns to later phases.**
+
+Phase 1 requires `yamlsub` to handle “its own corpus” (line 1841). Lines 1733–1736 put every YAML example in that corpus, including the later composition and workflow examples. More directly, Phase 3 requires that an indented marker “stays in the digest” (lines 1869–1870), while Phase 6 first lists `digest` as a deliverable (line 1902).
+
+**Failure.** A Phase 3 implementation can ship `regions` and `replace` exactly as scoped, yet cannot satisfy the digest assertion through a public call. Phase 1 can parse later YAML examples as untyped values, but the wording also allows the harness to require typing fixtures against schemas whose domains are scheduled for Phase 7.
+
+**Fix.** Move the digest assertion to Phase 6 or schedule `digest` with regions. Say which YAML cases are parser-only in Phase 1 and when their domain-schema expectations become active.
+
+#### 25. **The package metadata excludes the stated Python floor.**
+
+The design says “The Python floor is **3.11**” (line 107) and repeats the syntax and API floor at lines 1743–1744. [pyproject.toml](../../pyproject.toml) documents the dev-tool reason and declares `requires-python = ">=3.12"` at line 11.
+
+**Failure.** Both scaffold tests pass when directly loaded on Python 3.11.16. Reading the manifest with `tomllib` and checking the specifier with `packaging` confirms that a Python 3.11 consumer is outside the package’s declared install range. The dev-tool explanation accounts for the mismatch, but does not change consumer metadata.
+
+**Fix.** Distinguish the language/API baseline from the supported installation baseline in the design. If 3.11 is the consumer floor, resolve the dev-tool pin independently of the distribution metadata.
+
+### Minor
+
+#### 26. **The post-write acceptance line treats `OPEN` as persistent state.**
+
+Lines 1827–1828 say an action step whose predecessors are `CLOSED` “stays `OPEN` after its write.” Lines 1021–1024 derive state anew when bindings move. In the actual pre-commit example, review binds to `change` (lines 2023–2026), which includes the head commit (lines 2039–2043).
+
+**Failure.** The reviewed commit succeeds. On the next call the new head changes `change`, invalidates the review pass, and makes the action `BLOCKED`. An unconditional Phase 1 assertion would reject the intended evaluator.
+
+**Fix.** Qualify the acceptance with “when its predecessors remain closed.” Pair it with a write that moves a gating binding and blocks the next call.
+
+#### 27. **The isolation test needs an explicit exception for the parent package.**
+
+Lines 283–285 say importing `alatyr.yamlsub` fails the test “if any other `alatyr` module is then loaded.” Lines 1835–1836 repeat that acceptance.
+
+**Failure.** Importing a Python subpackage automatically loads its parent. I checked with `import email.mime` in a fresh interpreter and observed both `email` and `email.mime` in `sys.modules`. A literal check would reject even an empty `alatyr/__init__.py`.
+
+**Fix.** Allow the root package and the `alatyr.yamlsub` subtree. Fail when the import loads another alatyr module.
+
+### What holds up
+
+- The pipeline’s core closure rule works for a linear chain. Stale evidence on `A` blocks `B` and `C` even with fresh downstream records. Keeping outward writes on action steps also makes it possible to run a check before it produces its own evidence while still requiring that check to close before a write.
+- Per-support origin, checking declarations before merging, and excluding unresolved edges from coverage work together. An accepted support cannot legitimize a separate invalid declaration, and a citation typo stays reportable without supplying coverage.
+- The branch-equivalence rule for unset and unlisted values is sound for the specified `in` and `not` clauses. I checked the six-key example with `itertools.product`, which produces 64 branches. The branch cap bounds work inside a candidate component without requiring enumeration of elementary cycles.
+- The canonical JSON spelling rules are precise at the token level. Python and Node both emit short control escapes by default, so both need the specified custom escaping to produce `\u00xx`. The lexical integer rule addresses a real runtime difference I reproduced with Node parsing `1.0000000000000001` as `1`.
+- The `d1` text/binary discriminator and byte-length frames give an unambiguous digest input. I checked a text/binary pair by constructing the frame bytes and hashing them with `hashlib.sha256`. The basis map also correctly detects replacement of one reviewed neighbor by a different ID with identical content.
+- The Git design makes the right distinction between reviewing a staged diff at a `(parent, tree)` pair and testing a tree alone. The installed `git-commit-tree(1)` and `git-update-ref(1)` support constructing the commit on the selected tree and parent and conditionally publishing it by object ID. The document correctly limits what a preliminary index check in a hook can guarantee.
+- The current `src/` and `tests/` match a package scaffold. The root has no domain re-exports, the manifest has no runtime dependencies, and both existing tests passed on Python 3.11 and 3.14. There is no engine implementation at this revision against which to run the proposed graph, workflow, region, or corpus cases.
+
+---
+
+## 7. Opus 5.6 review (2026-12-25, as is)
+
+Subject: commit `d26fadb`. Reviewer: a separate Claude session on `claude-opus-5-6`, without the earlier findings.
+
+Model: claude-opus-5-6 (Opus 5.6), per my system prompt.
+
+I read all 2092 lines, plus `pyproject.toml`, `src/` and `tests/`. No repository file was changed, and `docs/reviews/` and the backlog were not read.
+
+**What I ran**
+- A small model of the hand-off chain rule (L1371-1376), in Python.
+- PyYAML with `BaseLoader`, for the emit rules and the YAML examples.
+- markdown-it-py in CommonMark mode, for the fence rules.
+- git 2.53 in temporary repositories, for `commit` and `checkout_tree`.
+- Python 3.14 `unicodedata`, `datetime` and `int`, and Node number handling.
+
+Findings marked *(run)* rest on one of these. The others come from reading the text. A script checked the quotes against the file; line numbers give the line where the quote starts.
+
+### Blocking
+
+**1. A stale downstream attestation keeps its upstream stages `CLOSED`, so the second release goes out on a commit CI never saw.** *(run)*
+- L1374: "an attestation is *handed on* when a downstream stage's attestation links to it;"
+- L1381: "A head moved outside the workflow makes the newest attestation stale, and only its stage runs again."
+- L1928: "a head moved outside the workflow then makes only `release` stale;"
+- L140: "the stage must be `OPEN` (every upstream stage `CLOSED` at the current snapshot)"
+- Scenario: `develop` C0→C1, `ci` attests C1, `release` C1→C2. Someone then commits C3 outside the workflow.
+  - The old `release` attestation (before = C1) still links to `ci`, so `ci` is still handed on and `CLOSED`.
+  - `release` is therefore `OPEN`, and `workflow.may_write` lets it write on C3, provided its own pipeline's checks pass there. CI attested only C1.
+  - The model gives `develop CLOSED, ci CLOSED, release OPEN`. The same C3 arriving before the first release correctly gives `ci OPEN, release BLOCKED`.
+  - Once the second release is attested, `ci` turns `OPEN`, so the violation shows only after the write.
+- Fix: a stage may open for a write only if its upstream's `after` value equals the current value of its `binds`. A "handed on" link should count only while the consuming attestation is itself current or handed on. The acceptance line at L1928 then has to change, because it currently asserts the hole.
+
+**2. A workflow runs once: a closed stage cannot be reopened, neither to fix a red CI nor to start a second delivery.** *(run)*
+- L1389: "It refuses unless the stage is `OPEN`,"
+- L1364: "**An attestation matches** a stage (D-ALATYR-ATTEST) when its `pipeline` and `digest` are those of"
+- L1233: "scope: Pairs                     # the context's scope: run, session and stage"
+- Scenario A: `develop` commits C1 and CI fails on it. The developer stages a fix. The head is still C1, so `develop` is `CLOSED` and `workflow.may_write("develop", "git.commit")` refuses the fix. `ci` cannot pass, and the workflow is stuck.
+- Scenario B: the delivery finishes at C2 and a new run starts. An attestation's `scope` is recorded but takes no part in matching, so the old run's attestations close every stage. The first commit of the new run is refused.
+- The only way out is to commit outside the gate that L1390-1392 tells the host to use.
+- Fix: decide how a stage reopens. Options are to match attestations on `run`, so a new run starts clean, and to add a declared back edge or an explicit reopen record for "CI failed, develop again". Matching on `run` alone solves B but not A. Add acceptance lines for both.
+
+**3. `repeats` says a record "of either kind" closes the name, while the requirement it names has a kind that must hold.**
+- L1094: "Such a name is closed only by a record of the **current run**, and inside a workflow of the current stage, of either kind,"
+- L116: "Every `closes_by` requirement must hold, binding kind included"
+- L1808: "observed evidence does not satisfy an independent requirement;"
+- Scenario: a step declares `closes_by: {name: tests, kind: independent, …}` and `repeats: [tests]`. The agent records an `OBSERVED` pass in this run. By L1094 the step closes and can open a write; by L1808 it must not.
+- L1077-1080 leaves a second question open: whether an `OBSERVED` record from another session of the same run closes a repeated name.
+- Fix: say that `repeats` only adds `run` (and `stage`) to the scope keys for that name, and that the requirement's own `kind` and the policy's `session` key still apply. Alternatively, drop `kind` from a repeated requirement explicitly.
+
+**4. The `emit` rules break the round trip that Phase 1 requires.** *(run)*
+- L1719: "`|` for a multi-line string that ends with one line break, `|-` for one that ends with none, and a double-quoted scalar otherwise;"
+- L1723: "`parse(emit(v)).value == v` holds for every value in the corpus."
+- L1627: "the chomping indicator `+` and explicit indentation indicators."
+- Following the first rule literally and reading back with PyYAML:
+  - `"  a\nb\n"` is a parse error. Its first line is indented, which needs the refused indentation indicator.
+  - `"\n"` reads back as `""`.
+  - `"a\r\nb\n"` reads back as `"a\nb\n"`.
+  - `"a\x01\nb\n"` is not valid YAML.
+- Fix: use a block scalar only when the first non-empty line does not start with a space, some line is non-empty, and the text has no `\r` or other control character except `\n`. Use a double-quoted scalar otherwise. Put these four values in the corpus.
+
+### Major
+
+**5. A new run lifts loop exhaustion without a `resume`, and can close a value the earlier run had spent.**
+- L167: "Only a `resume` lifts it."
+- L1820: "failing attempts are counted per run, so failures in an earlier run spend nothing;"
+- L1084: "`INDEPENDENT` evidence counts across runs at the same binding value."
+- Scenario (A.1, `rounds: 2`): in run r1 the review fails at v1 and v2, the loop is exhausted, and a later `pass` is recorded at v2. The write is refused in r1.
+  - The host starts run r2 at v2 and re-runs `tests` and `checks`. The loop now has 0 attempts, and r1's `INDEPENDENT` pass is the latest record.
+  - `review` is `CLOSED` and the commit is allowed. The `on_exhausted` owner was never asked.
+- Fix: either count a loop's attempts at the scope its evidence crosses (across runs for an `INDEPENDENT` `on`), or state that starting a run is itself an owner act and must be controlled by the host.
+
+**6. `Written.after` credits the stage with changes made by others.**
+- L1472: "after: Pairs                            # the same sources, read again after the write"
+- L1283: "`after` is `context.bindings` updated by `written.after`, so the next stage binds to what the write produced,"
+- Scenario: `release` makes C2, and a colleague commits C3 before the sources are re-read. `after.commit` is then C3, the attestation says the stage produced C3, and as the newest attestation it equals the head. `release` is `CLOSED` on a commit it never checked.
+- If the re-read raises instead, the write has happened but no `Written` exists, so the stage can never be attested.
+- Fix: let the operation report the bindings it produced (git's `commit` already returns the new commit). Build `after` from that, and report any other movement separately.
+
+**7. A stage can write past one of its own checks, and `attest` then refuses it.**
+- L165: "Every write a stage makes is thus gated by the checks of the snapshot it was decided on"
+- L1244: "allowed when that step is `OPEN`, so every check before it is `CLOSED`"
+- L1279: "every step with `closes_by` is `CLOSED` at `context`;"
+- Scenario: a stage has `tests → commit` plus a `lint` step with no successor. `may_write` ignores `lint`, so the commit lands with lint failing or missing. `attest` then refuses with `stage-open`. No rule requires `lint` to precede the action step.
+- Fix: in a stage with an action step, make it a compile error for a `closes_by` step not to be an ancestor of that action step. Add an acceptance line.
+
+**8. Some legal workflow shapes can never complete.** *(run)*
+- L1371: "a stage's attestation *links* when it matches, every upstream stage's attestation links, and its `before` value of the stage's `binds` equals the `after` value of that key in each upstream stage's attestation;"
+- Join: `j` comes after `a` and `b`, and both write `commit`. Their `after` values are C1 and C2, so no single `before` equals both. Re-running `a` gives C3 and makes `b` stale, and so on; `j` stays `BLOCKED`.
+- Fork: `ci` and `lint` both follow `develop`. If `release` moves the head to C2 before `lint` runs, `lint` is `OPEN`, but its attestation at C2 can never link to `develop`'s C1.
+- Fix: refuse at compile time a join of branches that write the same `binds` kind, and a writing stage that is parallel to another consumer of the same upstream value. Otherwise, define how such stages link.
+
+**9. A root stage without `binds` is either never closed or closed forever, depending on how the rule is read.**
+- L1375: "a stage is `CLOSED` when its attestation links and is either handed on or, when the stage has `binds`, its `after` value of that key equals the context's current value."
+- L1402 (compile errors): only roots that write must declare `binds`, so a read-only root without it is legal.
+- Scenario: root `audit` has no `binds`, and `deploy` follows it. In one reading `audit` closes only once `deploy` has attested, and `deploy` cannot open until `audit` closes, which is a deadlock. In the other, one matching attestation closes `audit` permanently, whatever changes.
+- Fix: require `binds` on every stage. This is the simplest rule and removes the special case.
+
+**10. An unattended runner that follows `next_steps` is told to repeat the outward write.**
+- L1251: "An unattended runner picks the next step itself from `next_steps`,"
+- L1827: "an action step whose predecessors are `CLOSED` is `OPEN` to `check`, `next_steps` and `may_write` alike, and stays `OPEN` after its write;"
+- Scenario: in `publish-flow` (L943-975), publishing need not change `content`. After such a publish, `next_steps` returns `Ready(publish)` again and `may_write` allows it, so the runner publishes until stopped. Git escapes only because a commit moves `change`.
+- `OPEN` after the write is an owner decision and can stand. What is missing is a completion signal for the runner.
+- Fix: state that a runner stops after a successful `Written` for the action step, or let `next_steps` take the run's `Written` records and leave that step out.
+
+**11. `commit` drops merge parents and can commit to the wrong branch, and neither is visible in the snapshot.** *(run)*
+- L1500: "commits exactly the expected tree on the expected parent with `git commit-tree`,"
+- L1494: "kinds: ("commit", "tree", "change")"
+- Merge: with `git merge --no-commit` in progress, the described sequence succeeded (exit 0). It produced a commit with one parent, left `MERGE_HEAD` in place, and `git branch --no-merged` still listed the merged branch. The merged content is committed but the merge is not recorded.
+- Branch: after switching to another branch at the same commit with the same index, `commit`, `tree` and `change` are all unchanged. The compare-and-swap succeeded and the commit went to the other branch.
+- Fix: refuse while `MERGE_HEAD` (or a cherry-pick or rebase in progress) exists. Add the symbolic ref of `HEAD` to the snapshot, and update that ref by name.
+
+**12. `checkout_tree` lets an unstaged `.gitattributes` change the files the tests run on.** *(run)*
+- L1504: "writes the files of `tree` into the empty directory `dest`, apart from the working copy and the index,"
+- Scenario: `t.txt` is staged with LF, and the working copy has an unstaged `.gitattributes` with `*.txt text eol=crlf`. Run from the repository with the commands the design names, `git read-tree` plus `git checkout-index --prefix` wrote `t.txt` with CRLF into `dest`. The blob in the tree has LF, so a `pass` describes bytes that are not the staged tree's, which is what D-ALATYR-INDEX-RUN is meant to prevent.
+- Fix: run `checkout-index` with a work tree that is not the user's (for example `GIT_WORK_TREE=dest`; I did not test this), or otherwise take attributes from the tree. Add this case to Phase 2's acceptance.
+
+**13. The unmet-requirement reasons do not cover mixed records.**
+- L800: "`stale-binding` — no record at the current binding value;"
+- L801: "`wrong-issuer` — records at that value, none by a listed issuer;"
+- L802: "`wrong-scope` — records at that value, none sharing the policy's scope keys with the context;"
+- Scenario: at the current value, record A is by a listed issuer but from another run, and record B is from this run but by an unlisted issuer. Neither `wrong-issuer` nor `wrong-scope` is literally true, and `outcome` has no matching record. No reason applies.
+- The same gap appears when a record of the wrong kind is at the current value and one of the right kind is at an old value.
+- Two more cases have no answer: the context has no value for the requirement's binding kind, and where `exhausted` (L1193) falls in the order.
+- Fix: define the reasons as successive filters (name, kind, binding, issuer, scope, outcome), naming the first filter that leaves nothing. Place `reopened` and `exhausted` explicitly, and make a missing binding kind a typed error.
+
+**14. An indented closing fence, valid in CommonMark, makes the scanner misread the rest of the document.** *(run)*
+- L841: "It closes on a line that starts with the same character, at least as long, with nothing after but spaces or tabs."
+- L844: "so the scanner agrees with CommonMark on every line it recognises."
+- Scenario: a fence opens at column 1 and closes with two spaces of indent, followed by a real region and later a fenced example containing a marker. CommonMark closes the first fence and treats the region's markers as live.
+  - The scanner stays inside the fence, so the real region counts as text and the host sees `region-missing`.
+  - The next column-1 fence then closes the first one, so the example's marker counts as real.
+- A column-1 fence line inside a multi-line HTML comment opens a fence for the scanner but not for CommonMark. The "Not supported" list (L845) covers neither case.
+- Fix: for a fence opened at column 1, accept a closing line with up to 3 spaces of indent, as CommonMark does. Add the HTML-block fence to the unsupported list.
+
+**15. `digest` normalises line endings before looking for markers, but `regions` and `replace` do not say they do.**
+- L828: "normalised to NFC, and has CRLF and CR turned into LF."
+- L849: "A marker counts only outside a fence, as a whole line starting at column 1, no tab and nothing else:"
+- Scenario: a document has CRLF endings. `digest` finds and strips its regions. `regions(text)` sees a marker line ending in `\r`, which is not an exact match, so a required region is reported as `region-missing`. If an implementer accepts the `\r`, `replace` still inserts an LF body into a CRLF file.
+- Fix: define a line terminator (`\n` or `\r\n`, nothing else) for all three calls, and say which line endings `replace` writes.
+
+**16. The `versioning` calls read a graph without a view, so they can expose hidden editions.**
+- L583: "Every call that reads a graph — each query, `proposals` and `diff` included, the reports and `node_state` — reads it through a view"
+- L1432: "def history(graph: Graph, node: str, scheme: Scheme) -> History: ..."
+- Scenario: a draft edition has `scope: internal`. `history` on the public edition returns the hidden id, and `current` may return it as the answer.
+- It is also unstated whether a `PROPOSED` `supersedes` edge counts. If it does, a model's proposal can create a `version-fork` and make `current` raise, although L403-404 says such an edge "joins no query answer".
+- Fix: add `view: View = View()` to `history`, `current` and `as_of`, with an acceptance line. The alternative is to require the caller to pass `served(graph, view)`.
+
+**17. Canonical JSON fixes the bytes, but nothing defines the objects being written.**
+- L1239: "SHA-256 over its compiled form in canonical JSON"
+- L701: "**Canonical JSON**, for the dump, `report.json` and the corpus:"
+- L582: "Every query takes the graph first and returns typed results."
+- The compiled form's fields are not listed. Two honest implementers can differ on whether `title` is included, whether a defaulted `on` is filled in, whether an empty `issuers` appears, how steps are ordered, and whether the digest has a prefix. Their pipeline digests then differ, and an attestation written by one twin is `wrong-pipeline` to the other.
+- The same gap covers the dump's node and edge records and their order, whether `Origin` is a name or a number, how a `Clause` is encoded inside an edge key, and the result types of `cycles`, `reach`, `path`, `neighbourhood`, `Diff`, `Judgement` and `Region`. None of these has a declaration.
+- Fix: add one table that gives the JSON form of every type that is stored, digested or compared, and dataclasses for the missing result types. The compiled pipeline form is needed first.
+
+**18. The corpus format cannot be implemented as written, and it contradicts the plan about adapters.**
+- L1753: "`steps` lists `{call, args, context: {bindings, scope}, expect}`."
+- L1758: "so a case can move a binding between a verdict and a write."
+- L1941: "Adapters are per language and are not part of the corpus."
+- Undefined: how `args` refers to an input file or to an earlier step's result (a graph from `build` passed to `order`), where fake providers and sources are declared, and the YAML form of a node or edge declaration, which L1754 assumes exists.
+- The two cases that justify the fake sequences, a `fail` or a move between a preview and a write, exercise `write_gate`, which is an adapter. `WriteRefused` and the adapter uses of `Moved` are in the typed-error table for the same corpus.
+- Fix: write out one complete `case.json` covering build, query and a write, and define its reference syntax. State that usage adapters are in the corpus and only tool adapters are out.
+
+**19. The YAML subset is listed but not specified, and one of the document's own examples is not valid YAML.** *(run)*
+- L1632: "`#` starts a comment at the start of a line or after whitespace, outside quotes."
+- L1734: "Every YAML example in this design is one of its cases, read by both loaders."
+- The comment rule makes no exception for block scalars. Taken literally, it removes `# Heading` from an `instructions: |` block; YAML keeps it.
+- Not stated either way:
+  - plain scalars that continue on the next line;
+  - flow collections across lines, and trailing commas;
+  - a single leading `---`;
+  - sequences at the same indent as their key;
+  - `[a: b]`, which full YAML reads as a mapping inside a sequence.
+
+  PyYAML accepts all of them, so one twin may accept what the other refuses.
+- The include example (L1130-1147) contains bare `…` lines. A cut-down copy with the same `…` line fails in PyYAML with a scanner error, so the example cannot serve as a corpus case.
+- The full-parser comparison (L1647) also needs an exception. PyYAML reads the escaped pair `\ud83d\ude00` as two surrogates, not one code point.
+- Fix: give a short grammar with an accept or refuse decision for each item above, exempt block scalars from the comment rule, and complete the include example.
+
+**20. The same bad input is assigned to two error types.**
+- L1711: "a `record` types each declared field, gives an absent optional field its `default`, and refuses an unknown key."
+- L1714: "Otherwise it raises `SubsetError`,"
+- L1254: "A pipeline that fails to compile is rejected with the reason. The cases are:" and that list ends with "an unknown field" (L1271)
+- L1766: "| `CompileError` | `findings` | `pipeline.load`"
+- Scenario: a pipeline file contains `rolle: author`. An implementer using `typed` with a record raises `SubsetError{line, column}`; one following the compile list raises `CompileError{findings}`. The corpus compares errors by type, so the twins disagree. `rounds: two` has the same problem, while `rounds: 101` is clearly a compile error.
+- Fix: say whether `load` wraps `SubsetError` into `CompileError`, and which findings result.
+
+**21. The typed-error table is called the single owner, but many refusals in the text have no type.**
+- L170: "One table of typed errors is the single owner of their types, fields and raising calls"
+- Missing or incomplete:
+  - `digest` raises `ValueError` (L827), and invalid UTF-8 has no type;
+  - a binding kind owned by two sources (L1476), and an expected kind no source owns (L1484);
+  - a revision not in the scheme's tuple (L1441);
+  - `trust` below `COMPUTED` (L592), and `when=ALL` refused (L660);
+  - `order` refusing on `too-many-branches` (L676), where `CycleError` has only `cycle`;
+  - a `seq` or integer refused when read (L789-793), and a bad date (L709);
+  - an unknown step, stage or node id passed to a call;
+  - `attest` given an action step without `writes`, or a `written` when the stage has no action step;
+  - `SubsetError.source`, which the class declares and the table omits.
+- Fix: complete the table, and check it against the text whenever a rule says "refuses" or "is an error".
+
+**22. An alias of a registry entity that has no declared node has no defined result.**
+- L503: "a node id stays as it is, and any other end is looked up by exact alias in the registry, if one is given"
+- L504: "An end that resolves to nothing stays unknown."
+- Scenario: the registry has entity `concept/x` with alias `X`, but no extractor emitted a node `concept/x`. An edge targets `X`. The end did resolve to something, yet no such node exists.
+- Possible results are a gap `gap/X`, a gap `gap/concept/x`, a node created from the entity's `kind`, or an edge with a missing end. The first two give different edge keys and therefore different dumps.
+- Fix: say that an alias resolving to an undeclared id is unknown, and fix the gap id as the resolved entity id or as the written reference.
+
+**23. Most rules that keep bad data out of a graph have no acceptance line.**
+- L1791: "`model`, `ontology`, `build`, `graph`, `order` and `cycles`,"
+- Phase 1 delivers the ontology loader and `build`, but its acceptance lines cover the pipeline, evidence, YAML, isolation and, for `build`, only the surrogate check. Phase 5 adds alias resolution. No phase tests:
+  - the ontology load failures (L474-478);
+  - `node-conflict` and `edge-conflict`;
+  - an `INFERRED` support without a quote;
+  - `proposed-unknown-node` and `no-known-end`;
+  - `valid_from` not before `valid_to`;
+  - the effect of `change` and `gates`.
+- Scenario: a build that turns a `PROPOSED` edge's unknown end into a gap, which D-ALATYR-GAP forbids, passes every phase.
+- Fix: add one line to Phase 1 requiring a case for each rejection in § Building a graph and each ontology load failure, and one to Phase 5 for `change` and `gates`.
+
+### Minor
+
+**24. Loop `resume` records have two undefined edges.**
+- L1062: "The loop is exhausted when its attempts reach `rounds` × (1 + its resumes)."
+- L771: "If a requirement names evidence with no provider, the call raises `ProviderMissing`."
+- `loop:<step id>` is not a requirement, so a host that registers no provider for it gets either `ProviderMissing` or zero resumes, depending on the implementer. A `resume` recorded before exhaustion also counts by the formula, although L1069 speaks only of resuming "an exhausted loop".
+- Fix: state that a missing loop provider means no resumes (or is an error), and whether an early `resume` counts.
+
+**25. Two definitions of a segment disagree for marks with combining class 0.** *(run)*
+- L556: "each a base character with the combining marks after it,"
+- L557: "A boundary is a position before a character of combining class 0 where NFC of the segment before it, followed by that character, equals that segment's NFC followed by it"
+- Scenario: in `कि`, the vowel sign U+093F has category `Mc` and combining class 0, and NFC leaves the pair unchanged. By the second definition there is a boundary before it, so alias `क` matches inside the syllable. By the first, and by L565's rule for marks, it must not.
+- Fix: add "and is not of category `M*`" to the boundary rule, with a corpus case.
+
+**26. Several outputs the corpus compares have no defined order or precedence.**
+- L698: "Findings sort by severity, code, subject, location and message;"
+- `severity` can sort by rank (error, warning, info) or by value (error, info, warning).
+- Also undefined:
+  - the order of `Verdict.missing`, and of `NodeState.reasons` with its exact strings;
+  - which kind `Moved` names when several moved, which is always the case with `GitSource` because `change` moves with `commit` or `tree`;
+  - which `RegionError` wins for a line that is both nested and not allowed, and whether an unmatched `begin a … end b` reports `a` or `b`;
+  - whether `order` lists nodes that have no edge of the relation;
+  - whether `Verdict.round` is set for every span step or only the loop step;
+  - the order of `History.editions` in a fork.
+- Fix: one sentence for each in § Determinism.
+
+**27. The date rules contradict each other and leave out the range.** *(run)*
+- L381: "A date is written as `YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ssZ`,"
+- L708: "A bare date is midnight UTC, an offset `±HH:MM` converts to UTC,"
+- An offset form is outside the first rule and accepted by the second. `0001-01-01T00:00:00+14:00` raises `OverflowError` in Python. Second `60` and hour `24` are not mentioned either.
+- Fix: list the three accepted forms once, bound the result to years 0001-9999, and refuse `:60` and `24:`.
+
+**28. `-0` is accepted as an integer and differs between the twins.** *(run)*
+- L1642: "An `int` field accepts `-?(0|[1-9][0-9]*)` within ±(2⁵³ − 1), the range both twins hold exactly."
+- Python's `int("-0")` is `0`; JavaScript's `Number("-0")` is negative zero, which `Object.is` tells apart from `0`. L705 forbids `-0` only on output.
+- Fix: use `0|-?[1-9][0-9]*` for both YAML and JSON integers.
+
+**29. The plan and module map have small ordering and ownership gaps.**
+- L1869: "an indented marker line is text and stays in the digest;" This is a Phase 3 acceptance line, but `digest` arrives in Phase 6 (L1902).
+- `Registry`, `Entity`, `Mention`, `names_in`, `View`, `served` and `UnicodeInputError` have no owner in the module table (L246-263). The registry is accepted in Phase 5 (L1900) but no phase lists it as a deliverable.
+- An inline stage pipeline (L1316) has no `id`, while an attestation records "the pipeline's id" (L1230).
+- L1743: "**The Python floor is 3.11**" but `pyproject.toml` says `requires-python = ">=3.12"`. The manifest explains why, yet a consumer on 3.11 still cannot install the package, and no acceptance line tests the floor.
+- L1745: "The public surface is `alatyr.__all__` plus the module-level functions above;" but L284 says the root re-exports nothing.
+- Fix: move the digest clause to Phase 6, assign the types to modules, define the inline id (for example `<workflow>/<stage>`), and correct the last two statements.
+
+**30. Two edges at the outer surface: the first commit and the HTML explorer.**
+- L1495: "commit: `git rev-parse HEAD`" *(run)*: in a repository with no commits this exits 128, so the gate cannot make the first commit. Fix: refuse with a clear typed error, or define an empty value for an unborn head and commit without a parent.
+- L1588: "one self-contained file, the graph as embedded JSON and inline script, no network" (from the text, not run): canonical JSON leaves `<` as it is, so if the explorer embeds that form, a label containing `</script>` ends the script block, and the rest of the label is read as HTML. Fix: write `<` as `\u003c` in the embedded copy, and add a case.
+
+### What holds up
+
+- **Single-pipeline gating.** Within one run, "action steps only", "`CLOSED` needs closed predecessors" and "a loop is evaluated before the walk" fit together. I found no way to reach the write in A.1 with a missing, stale or failed check. The states are disjoint and each is reachable.
+- **The commit guard itself.** `write-tree`, `commit-tree` and `update-ref` with an old value do commit the verified tree on the verified parent. Findings 11 and 12 are about state outside those values.
+- **One call to decide and write.** `write_gate.write` closes the gap between a preview and the write, and its limits are stated honestly.
+- **Binding choices.** Tests on `tree` and the review on `change` are right, and neither depends on the commit being created.
+- **Stage scoping of observed evidence.** The `stage` key does stop an `OBSERVED` pass from crossing between stages.
+- **Graph building.** Resolving before checking, rejecting every conflicting declaration, and creating gaps only from accepted edges make the result independent of declaration order.
+- **Views.** Filtering before traversal, with the unresolved edge decided before its gap node, is not circular, and I found no leak in the calls that take a view.
+- **Conditions.** Treating "unset" and "unnamed value" as one branch is correct for `in` and `not`. Six keys with one named value each do give 64 branches.
+- **Determinism of graph answers.** Kahn's algorithm with the smallest id, the smallest shortest path, and one canonical cycle per component are well defined. The smallest node of a cyclic component always lies on a cycle.
+- **Digest framing.** Length-prefixed frames are unambiguous, and an unlisted marker cannot hide text.
+- **Fences in lists.** A column-1 fence does end an open list item in CommonMark, as claimed *(run)*.
+- **Standard library only.** I found nothing in the design that needs a dependency. Canonical JSON needs a small string writer, because `json.dumps` uses short escapes such as `\n`. The lexical integer check can use the `parse_int` and `parse_float` hooks.
+- **Repository state.** `src/` and `tests/` are an empty package with an import test, `dependencies = []` matches the design, and I found no contradiction beyond the Python floor in finding 29.
+
+---
+
+## 8. Comparison of sections 4 to 7
+
+Section 4 reviewed the earlier commit `0522048`; sections 5 to 7 reviewed `d26fadb`. A cell holds the
+finding's number in its section, `M` marking a major finding of section 4; `—` means not found.
+
+| Problem | §4 codex, round 3 | §5 Opus 5.5 | §6 codex, round 4 | §7 Opus 5.6 |
+|---|---|---|---|---|
+| A stage writes on a commit its upstream never checked | — | 1 | 1, 2 | 1 |
+| No fix after a failed CI, or no second delivery | — | 3 (CI only) | — | 2 |
+| A root stage without `binds` | — | 4 | 3 | 9 |
+| A fork or a join of stages never completes | — | — | 1 | 8 |
+| A check beside the write does not hold the write | — | — | — | 7 |
+| A new run lifts a loop's exhaustion | — | 2 | — | 5 |
+| A `resume` can be recorded early | — | — | 6 | 24 |
+| `repeats`: which kind of evidence closes the name | — | 27 (partly) | — | 3 |
+| `Written` names a foreign commit or comes from another stage | M3 | — | 4, 5 | 6 (commit) |
+| The commit lands on another branch | — | — | 14 | 11 |
+| A merge is recorded without its second parent | — | — | — | 11 |
+| Tests run on something other than the staged content | M5 | — | 15 | 12 |
+| An indented closing fence | — | 22 | — | 14 |
+| An indented opening fence | — | — | 8 | — |
+| Dangling prose citations are hidden | M9 | — | 7 | — |
+| The branch limit and the error of `order` | M8 | 10, 11 | 17 | 21 |
+| A gap at the source end of an edge | M11 | — | — | — |
+| Aliases | M12 | 17 | — | 22 |
+| JSON forms, the corpus, the pipeline digest | M13, M18 | 7, 8 | 21 | 17, 18 |
+| The table of typed errors | M18 | 10 | 22 | 21 |
+| YAML: `#` in block scalars, `emit` | — | 13, 14 | 19, 20 | 4, 19 |
+| `versioning` without a view | M10 | 16 | 16 | 16 |
+| Dates | M13 | 20 | 18 | 27 |
+| `</script>` in the explorer | M21 | 24 | — | 30 |
+| A runner repeats a write | — | 19 | — | 10 |
+| Two workflows with a stage of one name | M4 | — | 10 | — |
+| The Unicode version | — | 12 | 23 | — |
+
+**Checked by running**, in temporary repositories with git 2.53 and a model of the stage rules:
+
+- after a switch to another branch at the same commit, `git update-ref HEAD` moves that other branch,
+  while an update of the verified ref by its name does not;
+- a commit made during an unfinished merge has one parent and leaves `MERGE_HEAD` in place;
+- an unstaged `.gitattributes` and a smudge filter both change the files `checkout-index --prefix`
+  writes. With `GIT_WORK_TREE` set to the destination the attributes come from the tree, and the
+  filter still runs;
+- matching attestations by run lets the linear-chain scenarios pass, a fix after a failed CI and a
+  second delivery included; a fork with a write needs a compile error.
+
+**Ranked lower than the reviewer did:** §6 finding 9 is a fix of one example; §6 findings 11 and 26
+concern wording only, as the state rules already give the answer; the two Python floors of §6 finding 25
+are deliberate and explained in `pyproject.toml`.
