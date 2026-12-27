@@ -16,8 +16,8 @@ through D-ALATYR-FENCE-COLUMN its major findings 1, 2, 5, 15 and 16, on 2026-12-
 D-ALATYR-STAGE-RUN through D-ALATYR-HTML-EMBED answer the main findings of the reviews of 2026-12-25
 ([compared](../reviews/alatyr-design-review-2026-12-06.md#8-comparison-of-sections-4-to-7)), on
 2026-12-28, and D-ALATYR-YAML-GRAMMAR through D-ALATYR-INCLUDE-OVERLAP their other findings, on the
-same day. Still open: which nodes `order` lists, the fields of the query results that have no
-declared type, and the codes of the findings a `CompileError` carries.
+same day. D-ALATYR-STAGE-BINDS through D-ALATYR-ORDER-NODES answer an audit of the text after those
+edits. No choice is open.
 
 *Alatyr* (Алатырь) is the sacred stone on the island of Buyan: rivers flow from under it, and every
 road of the world starts from it. Here the roads are the links between what a project already has —
@@ -211,6 +211,11 @@ the consumer, built on whichever layer fits
 | D-ALATYR-STAMP-VIEW | A stamp records the `trust`, `when` and `scopes` of the view it was made under, and `node_state` refuses another view. `basis` builds the basis, with one entry per neighbour, relation and direction (§ [Stamps](#stamps-and-derived-states)). |
 | D-ALATYR-WORKFLOW-ID | Inside a workflow the scope also holds `workflow`, the workflow's id, and evidence, loops and attestations match on it as they do on `stage`. This refines D-ALATYR-STAGE-SCOPE and D-ALATYR-STAGE-RUN (§ [Stages and `repeats`](#stages-and-repeats)). |
 | D-ALATYR-INCLUDE-OVERLAP | Instances of a fragment may share the binding kinds they do not remap, and the evidence bound to them. `duplicate-include` compares the effective maps, so `content: content` equals no remapping (§ [Composition](#composition)). |
+| D-ALATYR-STAGE-BINDS | Every stage of a workflow has the same `binds`; two kinds in one workflow are a compile error. A hand-off that carries two values, such as a commit and an image, binds to one composite kind, as `change` is. A chain of mixed kinds let a stage pass on a value of another kind that nothing had checked. This refines D-ALATYR-STAGE-RUN and D-ALATYR-STAGE-SHAPE (§ [The `workflow` domain](#the-workflow-domain)). |
+| D-ALATYR-LAST-LINK | A stage's attestation is the last matching one that links to the chain, so a CI that also attests a later commit does not reopen a finished delivery. This replaces "the last matching one" (§ [The `workflow` domain](#the-workflow-domain)). |
+| D-ALATYR-REF-SCOPE | The git adapter guards the branch from the snapshot to the write. A switch to another branch at the same commit and index before the snapshot is not caught, since the checked content is the same; a pipeline that cares adds a requirement bound to `ref`. This narrows D-ALATYR-GIT-REF (§ [`binding/adapters/git`](#bindingadaptersgit)). |
+| D-ALATYR-CONSUMED-REASON | A stage that may not write because the next stage has consumed its attestation answers with the reason `handed-on`, which says that a new run is needed (§ [The `workflow` domain](#the-workflow-domain)). |
+| D-ALATYR-ORDER-NODES | `order` lists every served node of a kind the relation joins, nodes with no edge of it included, and no gap (§ [Queries](#queries)). |
 
 The `D-ENGINE-*` codes predate the name `alatyr` (D-ENGINE-NAME) and are kept as recorded. A letter
 after a code names the option the owner chose in the decision discussion; the options themselves are
@@ -288,8 +293,8 @@ alatyr/
 | `alatyr.ontology` | `Ontology`, `Kind`, `Relation`, `OrphanRule`; loading and validation | `model`, `yamlsub` |
 | `alatyr.graph` | `Graph`: an immutable indexed graph (adjacency both ways, per relation) that holds the ontology it was built with | `model`, `ontology` |
 | `alatyr.build` | `build(declarations, ontology) -> Build`: graph plus rejections; `Registry`, `Entity`, `Mention`, `names_in` | `model`, `ontology`, `graph` |
-| `alatyr.query` | `View`, `ALL`, `served`; order, cycles, dangling, orphans, reach, path, neighbourhood, blocking, proposals, diff; `CycleError`, `BranchLimitError`, `DateError` | `model`, `graph`, `ontology` |
-| `alatyr.evidence` | `Evidence`, `EvidenceKind`, `Binding`, `Requirement`, `Provider`, `Context`, `Policy`, `judge`, `EvidenceConflict`, `ProviderMissing`, `Part`, `digest`, `DigestMissing`, `Stamp`, `basis`, `node_state` | `model`, `graph`, `query`, `regions`, `yamlsub` |
+| `alatyr.query` | `View`, `ALL`, `served`; order, cycles, dangling, orphans, reach, path, neighbourhood, blocking, proposals, diff; the result types of § [Queries](#queries); `CycleError`, `BranchLimitError`, `DateError` | `model`, `graph`, `ontology` |
+| `alatyr.evidence` | `Evidence`, `EvidenceKind`, `Binding`, `Requirement`, `Provider`, `Context`, `Policy`, `judge`, `EvidenceConflict`, `ProviderMissing`, `Part`, `Judgement`, `digest`, `DigestMissing`, `Stamp`, `basis`, `node_state` | `model`, `graph`, `query`, `regions`, `yamlsub` |
 | `alatyr.pipeline` | domain: pipeline schema, `load`, compile to graph, `check`, `may_write`, `next_steps`, `tree`, `attest`, `render`, `Missing`, `PipelineDefect`, `WriteRefused` | core |
 | `alatyr.report` | text and JSON for findings, the node card, the stable dump, the rendering of a diff, the HTML explorer | `model`, `graph`, `query`, `regions` |
 | `alatyr.workflow` | domain: `load`, `stages`, `next_stages`, `may_write`, `render` | `pipeline`, core |
@@ -520,11 +525,12 @@ orphans:
   raise the view's threshold, never lower it (D-ALATYR-GAP-VISIBILITY): `orphans` reads the served
   graph, and a rule that wants stronger support than the view says so. Orphan rules are data
   because "orphan" means something different per kind.
-- An ontology fails to load, with the reason, if it:
-  - names an unknown kind;
-  - gives a relation neither `from`/`to` nor `pairs`, or both;
-  - has an unknown field;
-  - declares the reserved kind `gap`.
+- An ontology fails to load, with `CompileError`, if it:
+  - names an unknown kind (`unknown-kind`) or, in an orphan rule, an unknown relation
+    (`unknown-relation`);
+  - gives a relation neither `from`/`to` nor `pairs`, or both (`relation-ends`);
+  - has a field fault (`unknown-field`, `missing-field`, `bad-type`);
+  - declares the reserved kind `gap` (`reserved-kind`).
 
 ## Building a graph
 
@@ -691,17 +697,88 @@ def served(graph: Graph, view: View) -> Graph: ...   # the graph as the view see
 
 | Query | Answer |
 |---|---|
-| `order(graph, relation, *, view=View())` | a topological order, target before source; raises `CycleError` naming the canonical cycle, or `BranchLimitError` (§ [Conditions](#conditions)) |
-| `cycles(graph, *, view=View(when=ALL))` | for each `acyclic` relation and each branch: every strongly connected component that holds a cycle, as its sorted nodes and one canonical cycle |
-| `dangling(graph, *, view=View())` | gap nodes with the unresolved edges that join them and their supports |
-| `orphans(graph, *, view=View())` | nodes that break an orphan rule |
-| `reach(graph, node, *, relations, direction, depth, view=View())` | the nodes reachable, with the path to each; `direction` is `forward`, `backward`, `impact` or `provenance` |
-| `path(graph, source, target, *, relations, view=View())` | the shortest path, or none |
-| `neighbourhood(graph, node, *, relations, depth, view=View())` | neighbours grouped by relation and direction, with supports — the data of a node card |
-| `blocking(graph, node, *, satisfied, view=View())` | for a node that cannot be reached, the path of unsatisfied predecessors that blocks it, over relations with `gates: true` |
-| `proposals(graph, *, view=View())` | every `PROPOSED` edge the view serves but for its origin, with its supports |
+| `order(graph, relation, *, view=View())` | `tuple[str, ...]`: a topological order, target before source; raises `CycleError` naming the canonical cycle, or `BranchLimitError` (§ [Conditions](#conditions)) |
+| `cycles(graph, *, view=View(when=ALL))` | `Cycles`: for each `acyclic` relation and each branch, every strongly connected component that holds a cycle, as its sorted nodes and one canonical cycle |
+| `dangling(graph, *, view=View())` | `tuple[Dangling, ...]`: gap nodes with the unresolved edges that join them and their supports |
+| `orphans(graph, *, view=View())` | `tuple[Finding, ...]`: nodes that break an orphan rule, as `orphan` |
+| `reach(graph, node, *, relations, direction, depth, view=View())` | `tuple[Reached, ...]`: the nodes reachable, with the path to each; `direction` is `forward`, `backward`, `impact` or `provenance` |
+| `path(graph, source, target, *, relations, view=View())` | `tuple[Step, ...] \| None`: the shortest path, or none |
+| `neighbourhood(graph, node, *, relations, depth, view=View())` | `Neighbourhood`: neighbours grouped by relation and direction, with supports — the data of a node card |
+| `blocking(graph, node, *, satisfied, view=View())` | `tuple[Step, ...] \| None`: for a node that cannot be reached, the path of unsatisfied predecessors that blocks it, over relations with `gates: true` |
+| `proposals(graph, *, view=View())` | `tuple[Edge, ...]`: every `PROPOSED` edge the view serves but for its origin, with its supports |
 | `diff(old, new, *, view=View())` | a `Diff`: nodes and edges added, removed and changed between two builds |
 
+```python
+@dataclass(frozen=True)
+class Step:                              # one edge walked
+    relation: str
+    direction: str                       # "forward" | "backward"
+    node: str                            # the node it leads to
+
+@dataclass(frozen=True)
+class Cycle:
+    relation: str
+    branch: tuple[tuple[str, str | None], ...]   # key -> value; None is "none of them"
+    component: tuple[str, ...]           # sorted
+    nodes: tuple[str, ...]               # the canonical cycle, its first node not repeated
+
+@dataclass(frozen=True)
+class Cycles:
+    cycles: tuple[Cycle, ...]            # by relation, component, branch
+    findings: tuple[Finding, ...]        # one `cycle` per relation and component, and `too-many-branches`
+
+@dataclass(frozen=True)
+class Dangling:
+    gap: str
+    edges: tuple[Edge, ...]              # by key
+
+@dataclass(frozen=True)
+class Reached:
+    node: str
+    path: tuple[Step, ...]
+
+@dataclass(frozen=True)
+class Neighbour:
+    node: Node
+    depth: int                           # from 1
+    via: str                             # the node it was reached from
+    relation: str
+    direction: str                       # "forward" | "backward", from `via`
+    edges: tuple[Edge, ...]              # by key: conditions and periods may give several
+
+@dataclass(frozen=True)
+class Neighbourhood:
+    node: Node
+    neighbours: tuple[Neighbour, ...]    # by depth, via, relation, direction, node id
+
+@dataclass(frozen=True)
+class NodeChange:
+    before: Node
+    after: Node
+
+@dataclass(frozen=True)
+class EdgeChange:
+    before: Edge
+    after: Edge
+
+@dataclass(frozen=True)
+class Diff:
+    nodes_added: tuple[Node, ...]        # nodes by id, edges by key
+    nodes_removed: tuple[Node, ...]
+    nodes_changed: tuple[NodeChange, ...]
+    edges_added: tuple[Edge, ...]
+    edges_removed: tuple[Edge, ...]
+    edges_changed: tuple[EdgeChange, ...]
+```
+
+- **What `order` lists** (D-ALATYR-ORDER-NODES): every served node whose kind the relation joins, at
+  either end. A study unit that requires nothing and that nothing requires is still in the plan. With
+  `any` in the relation that is every node. A gap is never listed.
+- `reach` answers by node id and leaves out the node it started from. `path` from a node to itself is
+  the empty tuple, and no path is `None`. `blocking` is `None` when nothing blocks the node; otherwise
+  its last step leads to the unsatisfied node with no unsatisfied predecessor of its own.
+- An edge moved to another target has another key, so `diff` holds it as one removed and one added;
+  `report.diff` shows the pair as re-pointed.
 - **Impact** is `reach(..., direction="impact")`: each relation is followed the way its `change`
   says. **Provenance** follows each relation the other way. In the traceability example
   (§ [A.2](#a2-traceability)): the provenance of a specification over
@@ -867,7 +944,12 @@ class Provider(Protocol):
 
 def judge(requirement: Requirement, records: Iterable[Evidence], context: Context,
           policy: Policy) -> Judgement: ...
-    # met, or the first reason it is not, and the record that decided
+
+@dataclass(frozen=True)
+class Judgement:
+    met: bool
+    reason: str | None           # None when met, else a reason of the filter table below
+    record: Evidence | None      # the record the outcome filter read; None when none reached it
 ```
 
 **The core holds no policy** (D-ALATYR-EVIDENCE-POLICY). It knows the two kinds of evidence as values
@@ -1383,11 +1465,11 @@ class StepState(enum.Enum):
 
 @dataclass(frozen=True)
 class Missing:
-    step: str
-    evidence: str
-    kind: EvidenceKind
+    step: str                # in a workflow, the stage
+    evidence: str            # in a workflow, `stage:<id>`
+    kind: EvidenceKind       # in a workflow, INDEPENDENT
     reason: str              # pipeline: "absent" | "wrong-kind" | "stale-binding" | "wrong-issuer" | "wrong-scope" | "outcome" | "reopened" | "exhausted"
-                             # workflow: "absent" | "wrong-pipeline" | "wrong-issuer" | "stale-binding"
+                             # workflow: "absent" | "wrong-pipeline" | "wrong-issuer" | "stale-binding" | "handed-on"
 
 @dataclass(frozen=True)
 class Verdict:
@@ -1466,23 +1548,31 @@ steps share a digest. The price is that a changed instruction to a reviewer does
 - Pipeline order is the order of `after` by § [Determinism](#determinism).
 - A pipeline that fails to compile raises `CompileError` with every finding and its position in the
   file (D-ALATYR-LOAD-ERRORS). The cases are:
-  - a repeated step id;
-  - an unknown predecessor;
-  - a cycle outside a loop;
-  - a `writes` value two steps claim;
-  - a loop whose `back_to` is not upstream;
-  - a loop on an action step;
-  - an action step used as a predecessor;
-  - `writes` on a step with `closes_by`;
-  - an explicit `closes_by: []`;
-  - two requirements of one name in a step (`duplicate-requirement`);
-  - a `repeats` name absent from the step's `closes_by`;
-  - an unknown fragment, an include cycle or an include depth over 8;
-  - a `duplicate-include`, or a `binds` key the fragment does not bind;
-  - a loop span that shares a step with another loop's, `rounds` outside 1 to 100, or a missing `on`
-    when the loop step has several requirements;
-  - an expanded id that collides with another step;
-  - an unknown field, a missing one, or a value of the wrong type, such as `rounds: two`.
+
+  | Code | Case |
+  |---|---|
+  | `duplicate-step` | a repeated step id, an expanded one included |
+  | `unknown-predecessor` | a name in `after` that no step or include has |
+  | `step-cycle` | a cycle outside a loop |
+  | `duplicate-write` | a `writes` value two steps claim |
+  | `action-predecessor` | an action step used as a predecessor |
+  | `writes-with-checks` | `writes` on a step with `closes_by` |
+  | `empty-closes-by` | an explicit `closes_by: []` |
+  | `duplicate-requirement` | two requirements of one name in a step |
+  | `repeats-unknown` | a `repeats` name absent from the step's `closes_by` |
+  | `loop-target` | a loop whose `back_to` is not upstream |
+  | `loop-on-action` | a loop on an action step |
+  | `loop-requirement` | no `on` when the loop step has several requirements, or one that names none of them |
+  | `loop-rounds` | `rounds` outside 1 to 100 |
+  | `loop-overlap` | a loop span that shares a step with another loop's |
+  | `unknown-fragment` | an `include` of a fragment not passed in |
+  | `include-cycle`, `include-depth` | fragments that include each other; a depth over 8 |
+  | `duplicate-include` | two instances with the same effective map |
+  | `include-binds` | a `binds` key the fragment does not bind |
+  | `unknown-field`, `missing-field`, `bad-type` | a field fault, such as `rolle: author` or `rounds: two` |
+
+  A compile finding has severity error. Its `subject` is the id of the step, the stage or the relation
+  at fault, or `""` for the file as a whole, and its `where` is `<source>:<line>:<column>`.
 - `attest` evaluates the stage itself, with the same evaluator, so it cannot be fed verdicts from
   another pipeline or another snapshot (D-ALATYR-ATTEST). `context` is the snapshot the stage's
   writes were decided on, not the state after them: a write moves values such as the head commit,
@@ -1565,7 +1655,7 @@ class StageVerdict:
     stage: str
     state: StageState
     writable: bool                   # the stage may write now (D-ALATYR-STAGE-RUN)
-    missing: tuple[Missing, ...]     # the attestations missing, as evidence `stage:<id>`
+    missing: tuple[Missing, ...]     # what keeps the stage from closing or from writing
     bindings: Pairs
 
 @dataclass(frozen=True)
@@ -1582,16 +1672,18 @@ class StageWriteVerdict:
   never a stage's evidence.
 - **An attestation matches** a stage (D-ALATYR-ATTEST, D-ALATYR-STAGE-RUN) when its `pipeline` and
   `digest` are those of the stage's pipeline, its `stage` is the stage's id, its scope names
-  this workflow and the context's `run`, and its `by` is one the stage's `attested_by` names (any issuer when the field is
-  absent). The stage's attestation is the last matching one in the order `read` returns, which is the
-  order the host recorded them. alatyr cannot authenticate an issuer; the host's `Attestations` store
-  answers for who wrote a record. A new run therefore starts with no stage attested, which is how a
+  this workflow and the context's `run`, and its `by` is one the stage's `attested_by` names (any
+  issuer when the field is absent). The stage's attestation is the last matching one that links to
+  the chain (D-ALATYR-LAST-LINK), in the order `read` returns, which is the order the host recorded them. If none links, the stage has
+  none. A CI that runs on every push also passes on the commit `release` made; that attestation does
+  not link to `develop`'s and is passed over, so the finished delivery stays finished.
+  alatyr cannot authenticate an issuer; the host's `Attestations` store answers for who wrote a record. A new run therefore starts with no stage attested, which is how a
   second delivery begins.
 - **A hand-off is checked as a chain** (D-ALATYR-HANDOFF-CHAIN). The evaluator walks the stages in
   workflow order:
-  1. a stage's attestation *links* when it matches, every upstream stage's attestation links, and
+  1. an attestation of a stage *links* when it matches, every upstream stage's attestation links, and
      its `before` value of the stage's `binds` equals the `after` value of that key in each upstream
-     stage's attestation; a root stage's matching attestation links;
+     stage's attestation; for a root stage every matching attestation links;
   2. an attestation is *handed on* when a downstream stage's attestation links to it;
   3. a stage *hands on the current value* to a downstream stage when its attestation links and its
      `after` value of the downstream stage's `binds` equals the context's current value.
@@ -1602,9 +1694,21 @@ class StageWriteVerdict:
      so it is `OPEN`;
   3. `BLOCKED` — otherwise.
 
-  The reasons are `absent`, `wrong-pipeline` and `wrong-issuer` for a match, an attestation of another
-  run, workflow or stage counting as `absent`, and `stale-binding` for a broken link or a value that is not the current
-  one. Inside an open stage the runner asks the pipeline's own calls, such as `next_steps` and `check`.
+  Inside an open stage the runner asks the pipeline's own calls, such as `next_steps` and `check`.
+- **What `missing` says.** For each upstream stage that does not hand on the current value, and for the
+  stage's own attestation when it is `OPEN`, the records pass these filters in turn, and the reason is
+  the first that leaves none:
+
+  | Filter | Keeps | Reason |
+  |---|---|---|
+  | place | attestations of this workflow, run and stage | `absent` |
+  | pipeline | of the stage's pipeline id and digest | `wrong-pipeline` |
+  | issuer | by one of `attested_by`, if the stage has it | `wrong-issuer` |
+  | value | that link and whose `after` is the current value | `stale-binding` |
+
+  A stage whose own attestation the next stage has consumed gets `handed-on` for itself
+  (D-ALATYR-CONSUMED-REASON): nothing can be supplied, and another write needs a new run. When a
+  stage is not writable, `WriteRefused` carries this list, and when it is, the pipeline's.
 - **When a stage may write** (D-ALATYR-STAGE-RUN). A stage is *writable* when every upstream stage hands
   on the current value and its own attestation, if it has one, is not handed on. It need not be
   `OPEN`: a stage that has closed may write again until the next stage has consumed its result. On
@@ -1638,15 +1742,21 @@ class StageWriteVerdict:
 - A stage's fields are `id`, `pipeline`, `after`, `binds` (required: the binding kind its hand-off
   carries) and `attested_by` (optional, the issuers whose attestation counts).
 - Compile errors:
-  - an unknown pipeline, a repeated stage id, an unknown predecessor, a cycle, an unknown field;
-  - a stage with no `binds` (D-ALATYR-STAGE-RUN);
+  - an unknown pipeline (`unknown-pipeline`), a repeated stage id (`duplicate-stage`), an unknown
+    predecessor (`unknown-predecessor`), a cycle (`stage-cycle`);
+  - a field fault (`unknown-field`, `missing-field`, `bad-type`), a stage with no `binds` included
+    (D-ALATYR-STAGE-RUN);
+  - two stages with different `binds` (`mixed-binds`, D-ALATYR-STAGE-BINDS). If `develop` handed on a
+    commit, `scan` checked an image and `release` bound to the commit again, a foreign commit that
+    leaves the image as it was would pass `scan` and reach `release` unchecked. A delivery of both
+    binds every stage to a kind whose value names both;
   - a stage whose pipeline has more than one action step or an action step without `writes`
-    (D-ALATYR-STAGE-WRITE);
+    (`stage-writes`, D-ALATYR-STAGE-WRITE);
   - a stage whose pipeline has an action step that some step with `closes_by` does not precede,
-    directly or through others (D-ALATYR-STAGE-CHECKS). An optional check has no form here: it is
+    directly or through others (`check-beside-write`, D-ALATYR-STAGE-CHECKS). An optional check has no form here: it is
     left out of the stage's pipeline;
-  - a stage whose pipeline writes and that is parallel to another stage with the same `binds`, that
-    is, neither comes after the other (D-ALATYR-STAGE-SHAPE). After its write the other stage could
+  - a stage whose pipeline writes and that is parallel to another stage, that is, neither comes
+    after the other (`parallel-write`, D-ALATYR-STAGE-SHAPE). After its write the other stage could
     never link to their common upstream, and a stage that joins two writes could not link to both.
     `publish` and `deploy` after `build` are written as `build`, `publish`, `deploy` in a row.
 
@@ -1797,6 +1907,10 @@ class GitStateError(Exception):
 - **The branch is named, not followed** (D-ALATYR-GIT-REF). `git update-ref HEAD` would move whatever
   branch is checked out at that moment. After a switch to another branch at the same commit, `commit`,
   `tree` and `change` are all unchanged, so only `ref` tells the two apart.
+  The guard holds from the snapshot to the write (D-ALATYR-REF-SCOPE). If someone switches branches at
+  the same commit and index after the review and before `write_gate.write` takes its snapshot, the
+  commit goes to the new branch: what was checked is what is committed. A pipeline for which the
+  branch matters adds a requirement that binds to `ref`.
 - **States it refuses.** During an unfinished merge, cherry-pick or rebase, `commit` and `check_index`
   raise `GitStateError`: `commit` writes one parent, so a merge would be recorded without its second
   one. They refuse a detached head too, which has no branch to name, and an index with
@@ -1892,7 +2006,17 @@ def write(workflow: Workflow, stage: str, write: str, attestations: Attestations
 - Every render ends in `\n`, so it can be a region's body as is (D-ALATYR-BODY-END).
 - `alatyr.regions` provides `regions(text, *, allowed, required=()) -> tuple[Region, ...]` and
   `replace(text, region_id, body, *, allowed) -> str`, with the fence and marker rules of § [Digest](#digest).
-  The host reads and writes the file.
+  The host reads and writes the file. A region is
+
+  ```python
+  @dataclass(frozen=True)
+  class Region:
+      id: str
+      begin: int       # the line of its begin marker, from 1
+      end: int         # the line of its end marker
+      body: str        # the lines between them, with `\n` line ends
+  ```
+
 - The digest of a document whose part sets `regions` excludes the regions it allows, so regenerating a region does not move a
   reviewed document to `changed-after-review`.
 - The host's check covers every region in the document. A region whose id the host does not allow is
@@ -2105,7 +2229,7 @@ class SubsetError(ValueError):
     | `SubsetError` | `source`, `line`, `column`, `construct` | `yamlsub.parse`; `yamlsub.typed` and `load_stamp` |
     | `UnicodeInputError` | `path` | any public core call given a string with a lone surrogate (D-ALATYR-UNICODE-INPUT) |
     | `RegionError` | `code`, `line` (null for `region-missing`), `id` | `regions`, `replace`, `digest` |
-    | `CycleError` | `cycle` | `query.order` |
+    | `CycleError` | `cycle`, a `Cycle` | `query.order` |
     | `BranchLimitError` | `relation`, `component` (its sorted nodes) | `query.order` |
     | `DateError` | `path`, `value` | any call that takes a view, for its `at` |
     | `PipelineDefect` | `steps` | the step evaluator, when its order misses a step |
@@ -2231,7 +2355,8 @@ first four reach the first real consumer (D-ALATYR-PLAN-ORDER).
      support without a quote, an edge without a support, `proposed-unknown-node`, `no-known-end`, and
      `valid_from` not before `valid_to`;
    - each reason for which an ontology fails to load has a case;
-   - `order` raises `CycleError` with the canonical cycle;
+   - `order` raises `CycleError` with the canonical cycle, lists a node with no edge of the relation, and
+     lists no gap;
    - a requirement and a loop without a provider raise `ProviderMissing`;
    - each reason of an unmet requirement has a case, the mixed records of
      § [Evidence and derived state](#evidence-and-derived-state) included, and a context without the
@@ -2254,6 +2379,7 @@ first four reach the first real consumer (D-ALATYR-PLAN-ORDER).
    - `commit` refuses when the branch moved;
    - a switch to another branch at the same commit after the snapshot makes `write_gate.write` refuse,
      and `commit` called directly never moves that other branch;
+   - a requirement bound to `ref` is not met after a switch to another branch at the same commit;
    - `commit` and `check_index` refuse during an unfinished merge, cherry-pick or rebase and on a
      detached head, each with its state;
    - `commit` makes a commit whose tree and parent are the verdict's, and `Written.after` names it even
@@ -2354,8 +2480,11 @@ first four reach the first real consumer (D-ALATYR-PLAN-ORDER).
      `Written`, one of another stage or pipeline with the same write name and snapshot included; a
      stage without an action step attests with `after` equal to `before`;
    - compile errors: a stage whose pipeline has two action steps, or an action step without `writes`; a
-     stage without `binds`, a root that only reads included; a check beside the action step; a writing
-     stage parallel to another stage with the same `binds`;
+     stage without `binds`, a root that only reads included; two stages with different `binds`; a check
+     beside the action step; a writing stage parallel to another stage;
+   - an attestation of `ci` at the commit `release` made, or at a foreign one, changes no stage's state;
+   - `develop` asked to write after `ci` consumed its attestation is refused with `handed-on`, and each
+     other workflow reason has a case;
    - after a stage's write, the next stage binds to the value the write produced (the new commit);
    - each row of the table in § [The `workflow` domain](#the-workflow-domain) holds for the example: a
      fix by `develop` after a failed CI is allowed, and `release` is refused on a commit made outside
